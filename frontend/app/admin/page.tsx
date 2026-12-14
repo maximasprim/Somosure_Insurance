@@ -22,14 +22,14 @@ import { COLORS, RANGE_OPTIONS, compactKes, formatCount, titleCase, type Analyti
 
 function RangePicker({ days, onChange, disabled }: { days: number; onChange: (d: number) => void; disabled: boolean }) {
   return (
-    <div className="inline-flex rounded-control border border-neutral-border bg-white p-0.5" role="group" aria-label="Reporting period">
+    <div className="inline-flex max-w-full overflow-x-auto rounded-control border border-neutral-border bg-white p-0.5" role="group" aria-label="Reporting period">
       {RANGE_OPTIONS.map((option: (typeof RANGE_OPTIONS)[number]) => (
         <button
           key={option.days}
           type="button"
           disabled={disabled}
           onClick={() => onChange(option.days)}
-          className={`rounded-[8px] px-3 py-1.5 text-xs font-semibold transition-colors ${
+          className={`shrink-0 whitespace-nowrap rounded-[8px] px-3 py-1.5 text-xs font-semibold transition-colors ${
             days === option.days ? "bg-ink text-white" : "text-ink-soft hover:bg-neutral"
           }`}
         >
@@ -41,12 +41,12 @@ function RangePicker({ days, onChange, disabled }: { days: number; onChange: (d:
 }
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
-  return <h2 className="mt-10 text-xs font-semibold uppercase tracking-wider text-ink-soft">{children}</h2>;
+  return <h2 className="mt-6 text-xs font-semibold uppercase tracking-wider text-ink-soft">{children}</h2>;
 }
 
 function Skeleton() {
   return (
-    <div className="mt-6 animate-pulse">
+    <div className="mt-4 animate-pulse">
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         {Array.from({ length: 8 }).map((_, i) => (
           <div key={i} className="h-24 rounded-card bg-neutral" />
@@ -100,7 +100,7 @@ export default function AdminAnalyticsPage() {
   }
 
   const k = data?.kpis ?? {};
-  const rangeLabel = RANGE_OPTIONS.find((o) => o.days === days)?.label ?? `${days} days`;
+  const rangePhrase = RANGE_OPTIONS.find((o) => o.days === days)?.phrase ?? `${days} days`;
 
   return (
     <main className="mx-auto max-w-8xl px-3 py-4">
@@ -110,7 +110,7 @@ export default function AdminAnalyticsPage() {
           <p className="mt-1 text-sm text-ink-soft">
             {forbidden
               ? "Shortcuts to everything staff can manage."
-              : `How the business is doing over the last ${rangeLabel.toLowerCase()}, compared with the period before.`}
+              : `How the business is doing over the last ${rangePhrase}, compared with the period before.`}
           </p>
         </div>
         {!forbidden && (
@@ -154,11 +154,12 @@ export default function AdminAnalyticsPage() {
           )}
 
           {/* Headline figures */}
-          <div className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-4">
-            <KpiTile label="Revenue collected" kpi={k.revenue} format={compactKes} />
-            <KpiTile label="Premium written" kpi={k.premium_written} format={compactKes} />
+          <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
+            {/* We are an agency: our revenue is the commission; the money customers pay is gross premium. */}
+            <KpiTile label="Revenue collected" kpi={k.commission} format={compactKes} />
+            <KpiTile label="Gross premium collected" kpi={k.gross_premium_collected ?? k.revenue} format={compactKes} />
             <KpiTile label="Policies issued" kpi={k.policies_issued} format={formatCount} />
-            <KpiTile label="Commission" kpi={k.commission} format={compactKes} />
+            <KpiTile label="Commission rate" kpi={k.commission_rate} format={(n: number) => `${n}%`} rate />
             <KpiTile label="Quote requests" kpi={k.quote_requests} format={formatCount} />
             <KpiTile label="Applications" kpi={k.applications} format={formatCount} />
             <KpiTile label="Quote → policy" kpi={k.conversion_pct} format={(n: number) => `${n}%`} rate />
@@ -177,8 +178,12 @@ export default function AdminAnalyticsPage() {
           </div>
 
           <SectionTitle>Sales &amp; revenue</SectionTitle>
-          <div className="mt-3 grid gap-4 lg:grid-cols-3">
-            <Panel title="Revenue and policies" subtitle="Payments collected (area) and policies issued (bars)" className="lg:col-span-2">
+          <div className="mt-2 grid gap-2 lg:grid-cols-3">
+            <Panel
+              title="Revenue and policies"
+              subtitle="Gross premium collected (area), revenue from commission (line) and policies issued (bars)"
+              className="lg:col-span-2"
+            >
               <RevenueTrend data={data.trend} bucket={data.bucket} />
             </Panel>
             <Panel title="Sales funnel" subtitle="From quote request to issued policy">
@@ -186,7 +191,7 @@ export default function AdminAnalyticsPage() {
             </Panel>
           </div>
 
-          <div className="mt-4 grid gap-4 lg:grid-cols-3">
+          <div className="mt-2 grid gap-2 lg:grid-cols-3">
             <Panel title="Customer activity" subtitle="Quotes, applications, new customers and claims" className="lg:col-span-2">
               <ActivityTrend data={data.trend} bucket={data.bucket} />
             </Panel>
@@ -195,7 +200,7 @@ export default function AdminAnalyticsPage() {
             </Panel>
           </div>
 
-          <div className="mt-4 grid gap-4 lg:grid-cols-3">
+          <div className="mt-2 grid gap-2 lg:grid-cols-3">
             <Panel title="Provider performance" subtitle="Quotes returned vs policies issued" className="lg:col-span-2">
               <ProviderBars rows={data.providers} />
             </Panel>
@@ -207,7 +212,7 @@ export default function AdminAnalyticsPage() {
           <AllSalesSection data={data.workbook} />
 
           <SectionTitle>Payments &amp; channels</SectionTitle>
-          <div className="mt-3 grid gap-4 lg:grid-cols-3">
+          <div className="mt-3 grid gap-2 lg:grid-cols-3">
             <Panel title="Payments by status" subtitle="Count of payment attempts">
               <Donut rows={data.payments_by_status} />
             </Panel>
@@ -220,7 +225,7 @@ export default function AdminAnalyticsPage() {
           </div>
 
           <SectionTitle>Pipeline &amp; underwriting</SectionTitle>
-          <div className="mt-3 grid gap-4 lg:grid-cols-3">
+          <div className="mt-3 grid gap-2 lg:grid-cols-3">
             <Panel title="Applications by status" subtitle="Started in this period">
               <HBars rows={data.applications_by_status} />
             </Panel>
@@ -233,7 +238,7 @@ export default function AdminAnalyticsPage() {
           </div>
 
           <SectionTitle>Claims, renewals &amp; delivery</SectionTitle>
-          <div className="mt-3 grid gap-4 lg:grid-cols-3">
+          <div className="mt-3 grid gap-2 lg:grid-cols-3">
             <Panel title="Claims by status" subtitle="Reported in this period">
               <HBars rows={data.claims_by_status} />
             </Panel>
@@ -246,7 +251,7 @@ export default function AdminAnalyticsPage() {
           </div>
 
           <SectionTitle>Financing &amp; referrals</SectionTitle>
-          <div className="mt-3 grid gap-4 lg:grid-cols-3">
+          <div className="mt-3 grid gap-2 lg:grid-cols-3">
             <Panel title="Financing requests" subtitle="Bidii Credit requests started in this period">
               <HBars rows={data.financing_by_status} />
             </Panel>
@@ -257,7 +262,7 @@ export default function AdminAnalyticsPage() {
               <Donut rows={data.commissions_by_status} metric="amount" />
             </Panel>
           </div>
-          <div className="mt-4 grid gap-4 lg:grid-cols-3">
+          <div className="mt-4 grid gap-2 lg:grid-cols-3">
             <Panel title="Referrals" subtitle="Referred in this period">
               <HBars rows={data.referrals_by_status} color={COLORS.info} />
             </Panel>

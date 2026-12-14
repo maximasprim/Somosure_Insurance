@@ -134,14 +134,25 @@ async def _window_totals(db: AsyncSession, start: datetime, end: datetime) -> di
     revenue = await _sum(db, Payment.amount, Payment.status == "successful", Payment.created_at >= start, Payment.created_at < end)
     premium = await _sum(db, Policy.premium, Policy.created_at >= start, Policy.created_at < end)
     commission = await _sum(db, Policy.commission, Policy.created_at >= start, Policy.created_at < end)
+    # Premium on the policies that actually carry a commission figure. The commission rate is measured against
+    # this, not against all premium, so policies with no commission recorded don't drag the rate down.
+    commissioned_premium = await _sum(
+        db, Policy.premium, Policy.commission.is_not(None), Policy.created_at >= start, Policy.created_at < end
+    )
     policies = await _count(db, Policy.id, Policy.created_at >= start, Policy.created_at < end)
     quote_requests = await _count(db, QuoteRequest.id, QuoteRequest.created_at >= start, QuoteRequest.created_at < end)
     customers = await _count(db, Customer.id, Customer.created_at >= start, Customer.created_at < end)
     applications = await _count(db, Application.id, Application.created_at >= start, Application.created_at < end)
+    # Naming: `revenue` is the money collected from customers (successful payments) and, as an agency, that is our
+    # GROSS PREMIUM collected - the dashboard shows it under that name via `gross_premium_collected`. Our own
+    # revenue is the commission. `revenue`, `premium_written` and `commission` keep their meaning so nothing that
+    # reads them changes; the dashboard's "Revenue collected" tile reads `commission`.
     return {
         "revenue": revenue,
+        "gross_premium_collected": revenue,
         "premium_written": premium,
         "commission": commission,
+        "commission_rate": round(commission / commissioned_premium * 100, 1) if commissioned_premium else 0.0,
         "policies_issued": float(policies),
         "quote_requests": float(quote_requests),
         "new_customers": float(customers),
@@ -155,7 +166,7 @@ def _kpis(current: dict[str, float], previous: dict[str, float]) -> dict[str, di
     for name, value in current.items():
         before = previous.get(name, 0.0)
         item: dict[str, Any] = {"value": value, "previous": before, "change_pct": pct_change(value, before)}
-        if name == "conversion_pct":
+        if name in ("conversion_pct", "commission_rate"):
             # A rate is better compared in percentage points than as a percentage of a percentage.
             item["change_pts"] = round(value - before, 1)
         out[name] = item
@@ -309,6 +320,7 @@ async def _snapshot_section(db: AsyncSession, start: datetime) -> dict:
 async def _trend_section(db: AsyncSession, start: datetime, now: datetime, unit: str) -> list[dict]:
     revenue = await _series(db, Payment.created_at, unit, start, Payment.status == "successful", value=Payment.amount)
     premium = await _series(db, Policy.created_at, unit, start, value=Policy.premium)
+    commission = await _series(db, Policy.created_at, unit, start, value=Policy.commission)
     policies = await _series(db, Policy.created_at, unit, start)
     quote_requests = await _series(db, QuoteRequest.created_at, unit, start)
     applications = await _series(db, Application.created_at, unit, start)
@@ -320,6 +332,7 @@ async def _trend_section(db: AsyncSession, start: datetime, now: datetime, unit:
         {
             "revenue": revenue,
             "premium": premium,
+            "commission": commission,
             "policies": policies,
             "quote_requests": quote_requests,
             "applications": applications,

@@ -26,7 +26,8 @@ async def overview(db: AsyncSession = Depends(get_db)):
 @router.get("/analytics")
 async def analytics(days: int = Query(30), db: AsyncSession = Depends(get_db)):
     """Everything the admin dashboard charts, for the last `days` days (7, 30, 90
-    or 365) compared with the period before. Same roles as the other reports."""
+    days, or 1 to 5 years as 365 / 730 / 1095 / 1460 / 1825) compared with the
+    period before. Same roles as the other reports."""
     if days not in ALLOWED_RANGES:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY, f"days must be one of {', '.join(str(d) for d in ALLOWED_RANGES)}"

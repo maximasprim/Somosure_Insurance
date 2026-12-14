@@ -9,8 +9,10 @@ quarter, months for a year) so a chart never has hundreds of points.
 from datetime import date, timedelta
 from typing import Any
 
-# The periods staff can pick, in days.
-ALLOWED_RANGES = (7, 30, 90, 365)
+# The periods staff can pick, in days: 7, 30 and 90 days, then 1 to 5 years. A year is 365 days (as the old
+# "12 months" always was), so the longer periods are 730, 1095, 1460 and 1825. Anything over ~100 days is
+# bucketed by month (see bucket_unit), so even five years is only 60 points on a chart.
+ALLOWED_RANGES = (7, 30, 90, 365, 730, 1095, 1460, 1825)
 
 
 def bucket_unit(days: int) -> str:

@@ -159,7 +159,7 @@ export function AttentionStrip({ snapshot }: { snapshot: Analytics["snapshot"] }
   ];
   if (items.every((i) => i.value === undefined)) return null;
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+    <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
       {items.map((item) => {
         const hot = (item.value ?? 0) > 0;
         return (
@@ -182,7 +182,7 @@ export function AttentionStrip({ snapshot }: { snapshot: Analytics["snapshot"] }
 // --- trends -------------------------------------------------------------------------
 
 export function RevenueTrend({ data, bucket }: { data: TrendPoint[]; bucket: Analytics["bucket"] }) {
-  if (data.length === 0 || data.every((p) => p.revenue === 0 && p.policies === 0)) {
+  if (data.length === 0 || data.every((p) => p.revenue === 0 && p.policies === 0 && (p.commission ?? 0) === 0)) {
     return <Empty text="No payments or policies in this period yet." />;
   }
   return (
@@ -200,10 +200,11 @@ export function RevenueTrend({ data, bucket }: { data: TrendPoint[]; bucket: Ana
           <YAxis yAxisId="money" tick={AXIS} tickLine={false} axisLine={false} width={64} tickFormatter={(v) => compactKes(Number(v))} />
           <YAxis yAxisId="count" orientation="right" tick={AXIS} tickLine={false} axisLine={false} width={32} allowDecimals={false} />
           <Tooltip
-            content={<ChartTooltip money={["Revenue collected", "Premium written"]} labelFormat={(l) => bucketLabel(l, bucket)} />}
+            content={<ChartTooltip money={["Gross premium collected", "Revenue collected"]} labelFormat={(l) => bucketLabel(l, bucket)} />}
           />
           <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
-          <Area yAxisId="money" type="monotone" dataKey="revenue" name="Revenue collected" stroke={COLORS.brandDeep} strokeWidth={2} fill="url(#revenueFill)" />
+          <Area yAxisId="money" type="monotone" dataKey="revenue" name="Gross premium collected" stroke={COLORS.brandDeep} strokeWidth={2} fill="url(#revenueFill)" />
+          <Line yAxisId="money" type="monotone" dataKey="commission" name="Revenue collected" stroke={COLORS.success} strokeWidth={2} dot={false} />
           <Bar yAxisId="count" dataKey="policies" name="Policies issued" fill={COLORS.ink} barSize={10} radius={[3, 3, 0, 0]} />
         </ComposedChart>
       </ResponsiveContainer>
@@ -268,7 +269,16 @@ export function Funnel({ steps }: { steps: FunnelStep[] }) {
 // --- breakdown charts ------------------------------------------------------------------------
 
 /** A donut with its legend alongside: name, value and share. `metric` picks counts or KES amounts. */
-export function Donut({ rows, metric = "count" }: { rows: NamedCount[]; metric?: "count" | "amount" }) {
+export function Donut({
+  rows,
+  metric = "count",
+  maxListHeight,
+}: {
+  rows: NamedCount[];
+  metric?: "count" | "amount";
+  /** Caps the legend's height (px); a longer list scrolls inside the card instead of stretching it. */
+  maxListHeight?: number;
+}) {
   const data = rows
     .map((r) => ({ name: titleCase(r.name), value: metric === "amount" ? r.amount ?? 0 : r.count, raw: r.name }))
     .filter((r) => r.value > 0);
@@ -293,7 +303,11 @@ export function Donut({ rows, metric = "count" }: { rows: NamedCount[]; metric?:
           <span className="text-[10px] uppercase tracking-wide text-ink-soft">total</span>
         </div>
       </div>
-      <ul className="w-full min-w-0 flex-1 text-xs">
+      <ul
+        className={`w-full min-w-0 flex-1 text-xs ${maxListHeight ? "overflow-y-auto pr-1 [scrollbar-width:thin]" : ""}`}
+        style={maxListHeight ? { maxHeight: maxListHeight } : undefined}
+        tabIndex={maxListHeight ? 0 : undefined}
+      >
         {data.map((row, i) => (
           <li key={row.raw} className="flex items-center gap-2 border-b border-neutral-border/60 py-1.5 last:border-0">
             <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: colorFor(row.raw, i) }} />
@@ -326,6 +340,63 @@ export function HBars({ rows, color }: { rows: NamedCount[]; color?: string }) {
           </Bar>
         </BarChart>
       </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** A ranked list that keeps a fixed height, for breakdowns with many names (staff, branches). Biggest first, bars
+ *  drawn in plain HTML (no chart, so nothing grows per row and tooltips can't be clipped); a longer list scrolls
+ *  inside the card instead of stretching it and the cards beside it. */
+export function RankedBars({
+  rows,
+  color,
+  maxHeight = 340,
+  showAmount = false,
+}: {
+  rows: NamedCount[];
+  color?: string;
+  /** Height (px) the list may reach before it scrolls. */
+  maxHeight?: number;
+  /** Also show each row's premium (from `amount`) beside its count. */
+  showAmount?: boolean;
+}) {
+  const data = rows
+    .filter((r) => r.count > 0)
+    .map((r) => ({ key: r.name, name: titleCase(r.name), count: r.count, amount: r.amount ?? 0 }))
+    .sort((a, b) => b.count - a.count || b.amount - a.amount);
+  if (data.length === 0) return <Empty />;
+  const max = data[0].count;
+  const scrolls = data.length * 24 > maxHeight; // a row is about 24px
+  return (
+    <div>
+      <ul
+        className="flex flex-col gap-2 overflow-y-auto pr-2 [scrollbar-width:thin]"
+        style={{ maxHeight }}
+        tabIndex={scrolls ? 0 : undefined}
+      >
+        {data.map((row) => (
+          <li
+            key={row.key}
+            className="flex items-center gap-3 text-xs"
+            title={`${row.name}: ${formatCount(row.count)}${showAmount ? ` · ${formatKes(row.amount)}` : ""}`}
+          >
+            <span className="w-28 shrink-0 truncate text-ink-soft">{row.name}</span>
+            <span className="h-2.5 min-w-0 flex-1 overflow-hidden rounded-full bg-neutral">
+              <span
+                className="block h-full rounded-full"
+                style={{ width: `${Math.max((row.count / max) * 100, 2)}%`, background: color ?? COLORS.brand }}
+              />
+            </span>
+            <span className="w-9 shrink-0 text-right font-semibold text-ink">{formatCount(row.count)}</span>
+            {showAmount && <span className="w-16 shrink-0 text-right text-ink-soft">{compactKes(row.amount)}</span>}
+          </li>
+        ))}
+      </ul>
+      {scrolls && (
+        <p className="mt-3 border-t border-neutral-border/60 pt-2 text-[11px] text-ink-soft">
+          {formatCount(data.length)} in total · scroll for the rest
+        </p>
+      )}
     </div>
   );
 }

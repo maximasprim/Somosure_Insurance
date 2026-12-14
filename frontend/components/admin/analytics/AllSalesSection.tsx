@@ -4,7 +4,7 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { Card } from "@/components/ui/Card";
 import { COLORS, compactKes, formatCount, formatKes } from "@/lib/analytics";
 import type { WorkbookAnalytics } from "@/lib/salesSync";
-import { Donut, HBars, KpiTile, Panel } from "./AnalyticsCharts";
+import { Donut, HBars, KpiTile, Panel, RankedBars } from "./AnalyticsCharts";
 
 function monthLabel(iso: string): string {
   const d = new Date(`${iso.slice(0, 10)}T00:00:00`);
@@ -15,7 +15,7 @@ function monthLabel(iso: string): string {
  *  platform-only sections of the dashboard and changes none of them. */
 export function AllSalesSection({ data }: { data: Partial<WorkbookAnalytics> | undefined }) {
   const hasData = !!data && !!data.kpis && ((data.monthly?.length ?? 0) > 0 || (data.kpis.sales?.value ?? 0) > 0);
-  const title = <h2 className="mt-10 text-xs font-semibold uppercase tracking-wider text-ink-soft">All sales - platform and weekly report together</h2>;
+  const title = <h2 className="mt-8 text-xs font-semibold uppercase tracking-wider text-ink-soft">All sales - platform and weekly report together</h2>;
 
   if (!data || !data.kpis || !hasData) {
     return (
@@ -40,14 +40,14 @@ export function AllSalesSection({ data }: { data: Partial<WorkbookAnalytics> | u
         Each sale is counted once. Workbook sales are dated by the date paid{covered ? ` (workbook covers ${covered})` : ""}; demo policies are left out.
         Workbook rows that have been posted into the system are already inside the sections above; this section also counts rows not posted yet.
       </p>
-      <div className="mt-3 grid grid-cols-2 gap-4 md:grid-cols-4">
+      <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
         <KpiTile label="All sales" kpi={k.sales} format={formatCount} />
         <KpiTile label="Premium" kpi={k.premium} format={compactKes} />
         <KpiTile label="Commission" kpi={k.commission} format={compactKes} />
         <KpiTile label="Net revenue" kpi={k.net_revenue} format={compactKes} />
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-3">
+      <div className="mt-2 grid gap-2 lg:grid-cols-3">
         <Panel title="Premium and commission by month" subtitle="All sales in this period" className="lg:col-span-2">
           {monthly.length === 0 ? (
             <p className="flex h-40 items-center justify-center text-sm text-ink-soft">Nothing recorded in this period.</p>
@@ -72,31 +72,31 @@ export function AllSalesSection({ data }: { data: Partial<WorkbookAnalytics> | u
         </Panel>
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-3">
+      <div className="mt-2 grid gap-2 lg:grid-cols-3">
         <Panel title="Premium by underwriter" subtitle="Share of premium, all sales">
-          <Donut rows={data.by_underwriter ?? []} metric="amount" />
+          <Donut rows={data.by_underwriter ?? []} metric="amount" maxListHeight={340} />
         </Panel>
-        <Panel title="Sales by branch" subtitle="Number of policies">
-          <HBars rows={data.by_branch ?? []} color={COLORS.brandDeep} />
+        <Panel title="Sales by branch" subtitle="Policies sold and their premium, most first">
+          <RankedBars rows={data.by_branch ?? []} color={COLORS.brandDeep} showAmount />
         </Panel>
-        <Panel title="Sales by staff" subtitle="Number of policies">
-          <HBars rows={data.by_staff ?? []} color={COLORS.ink} />
+        <Panel title="Sales by Agents" subtitle="Policies sold and their premium, most first">
+          <RankedBars rows={data.by_staff ?? []} color={COLORS.ink} showAmount />
         </Panel>
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-3">
+      <div className="mt-2 grid gap-2 lg:grid-cols-3">
         <Panel title="New business and renewals" subtitle="Premium, where the sheet says which">
           <Donut rows={data.by_business_type ?? []} metric="amount" />
         </Panel>
         <Panel title="Product mix" subtitle="Premium by product">
-          <Donut rows={data.by_product ?? []} metric="amount" />
+          <Donut rows={data.by_product ?? []} metric="amount" maxListHeight={340} />
         </Panel>
         <Panel title="Workbook claims" subtitle="Reported in this period">
           <HBars rows={data.claims ?? []} />
         </Panel>
       </div>
 
-      <div className="mt-4 grid gap-4 md:grid-cols-3">
+      <div className="mt-2 grid gap-2 md:grid-cols-3">
         <Card className="flex flex-col gap-1 !p-4">
           <span className="text-xs font-medium uppercase tracking-wide text-ink-soft">Workbook renewals due (60 days)</span>
           <span className="font-display text-2xl font-extrabold">{formatCount(data.renewals?.due_60d ?? 0)}</span>

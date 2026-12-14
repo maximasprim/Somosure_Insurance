@@ -4,12 +4,17 @@
 
 import type { WorkbookAnalytics } from "@/lib/salesSync";
 
+/** The reporting periods. `days` is what the API takes (it must be one of the backend's ALLOWED_RANGES);
+ *  `label` is the button text and `phrase` finishes the sentence "over the last ...". A year is 365 days. */
 export const RANGE_OPTIONS = [
-  { days: 7, label: "7 days" },
-  { days: 30, label: "30 days" },
-  { days: 90, label: "90 days" },
-  { days: 365, label: "12 months" },
-  { days: 730, label: "24 months" },
+  { days: 7, label: "7 days", phrase: "7 days" },
+  { days: 30, label: "30 days", phrase: "30 days" },
+  { days: 90, label: "90 days", phrase: "90 days" },
+  { days: 365, label: "1 year", phrase: "year" },
+  { days: 730, label: "2 years", phrase: "2 years" },
+  { days: 1095, label: "3 years", phrase: "3 years" },
+  { days: 1460, label: "4 years", phrase: "4 years" },
+  { days: 1825, label: "5 years", phrase: "5 years" },
 ] as const;
 
 export interface KpiValue {
@@ -29,8 +34,11 @@ export interface NamedCount {
 
 export interface TrendPoint {
   date: string; // ISO date of the bucket start
+  /** Payments collected from customers: our gross premium collected. */
   revenue: number;
   premium: number;
+  /** Commission on policies issued in the bucket: our own revenue. Absent from an older backend. */
+  commission?: number;
   policies: number;
   quote_requests: number;
   applications: number;
