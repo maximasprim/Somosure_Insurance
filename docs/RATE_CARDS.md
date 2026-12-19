@@ -181,3 +181,100 @@ own quote-form fields before it can be priced automatically the same
 way; until then, `RateCardAdapter.get_quote()` correctly raises "no
 rates for this category yet" for anything other than motor, rather than
 guessing.
+
+## Third Party Only (TPO) - how every insurer's TPO quote behaves
+
+TPO is the insurer's one standard price, and it is sold a month at a time. These rules live in the pricing engine
+(`rate_card_engine.compute_motor_premium`), so they apply to every insurer, not just CIC:
+
+* **Price** = the card's TPO premium + PHCF (0.25%) + Training Levy (0.20%) + Kshs 40 stamp duty. Nothing else is
+  ever added: no extra benefits, no excess protectors. If a request asks for any, they are refused with a note.
+* **Excess** is one fixed amount, not a choice: only the `third_party_*` excess rows are shown (property damage first,
+  then bodily injury), flagged `"standard": true`. Own damage, theft and young/novice driver excesses belong to
+  comprehensive cover and are not shown on a TPO quote. Where an insurer's amount depends on vehicle size, the excess
+  row carries a tonnage band (`min_tonnes` = "over", `max_tonnes` = "up to and including") and only the matching row
+  is shown.
+* **Payment**: TPO is not an annual product. The quoted TPO amount - premium + levies + stamp duty - is what is paid for
+  ONE MONTH, and that payment buys that month's sticker. Next month the same full amount is paid again for the next
+  sticker, for as long as the customer wants cover; nothing is divided by twelve and the levies and stamp duty are
+  charged with every payment. The quote carries a single `tpo_monthly` plan whose schedule lists twelve monthly
+  payments of the full amount (the customer can stop at any time - each payment only buys its own month). A broker's own
+  instalment plans never apply to TPO. The first sticker covers the first month only, and each later payment generates the
+  next month's. The server refuses to take a TPO quote as a single annual payment, and rebuilds the amount from the
+  quote's own total when the payment is made. Quotes saved before this rule have no plan and behave as they did.
+* A comprehensive request that is priced as TPO (vehicle below the insurer's minimum value, or an older vehicle)
+  follows exactly the same rules.
+
+## CIC (rate cards effective 1 July 2026) - audit against the published cards
+
+The CIC data was checked line by line against `CIC Motor Private Rates` and `CIC Motor Commercial Rates`. Corrections
+(applied to existing databases by migration `0040`, and to fresh installs by the seed):
+
+| Item | Was | Now (per the card) |
+|---|---|---|
+| Motor Private - Political Violence | not offered | 0.25% of sum insured, minimum Kshs 2,500 |
+| Institutional vehicles, comprehensive | minimum premium Kshs 50,000 (not on the card) | no minimum premium |
+| General cartage TPO, over 30 tonnes | Kshs 25,000 only; per-tonne addition only a note | Kshs 25,000 + Kshs 500 for every additional tonne over 30 (each started tonne counts) |
+| Third Party Bodily Injuries excess | not listed | Nil, on the private, corporate, own-goods and cartage schedules |
+| General cartage TPPD excess | two labelled rows, always both shown | banded: Kshs 20,000 up to 20 tonnes, Kshs 30,000 over 20 tonnes |
+| Prime mover excess | none | General Cartage's schedule (the card lists prime mover under General Cartage) |
+| Private fleet business | not loaded, so CIC gave no quote to a customer choosing a fleet class | `motor_private_fleet_individual` (3+ vehicles: comprehensive as a single unit, Third Party Kshs 6,500) and `motor_private_fleet_corporate` (as corporate: fleet and non-fleet are the same) |
+| Prime mover and Institutional classes | priced, but the quote form had no way to choose them | added to the form's "Specific vehicle class" list ("Prime mover (truck head - not a fuel tanker)" and "Institutional vehicle") |
+
+Everything else on both cards (all rates, bands, minimum premiums, other excesses, extra-benefit prices and the
+free-benefit limits) matched, checked programmatically against the figures on the cards. Not priced
+automatically, by design: **commercial fleet rates** (the quote form offers private fleet classes only, so
+Own-Goods / General-Cartage fleet rates, e.g. 4.75% / 6.75%, are not used), **performance-based loading** by
+3-year loss ratio (needs the customer's claims history), and **fuel tankers** (the card says "on referral" -
+contact underwriting, so CIC gives no online quote for the form's "Prime mover / tanker" class).
+
+## Heritage, Sanlam Allianz and Pioneer's updated card (December 2026)
+
+Loaded from the supplied cards by migration `0041` (existing databases) and `rate_card_seed_data_2026.py` (fresh
+installs), and checked figure-by-figure against the PDFs. What the engine now understands, beyond tiers:
+
+* **Value bands on extras and included benefits.** An extension or free-benefit row can carry `min_sum_insured` /
+  `max_sum_insured`, so the same code can have a different price per band (Heritage's excess protector: 0.5% min
+  5,000 up to KES 1.5M, 0.25% min 6,000 above) or different included limits (Sanlam Allianz Standard Auto windscreen
+  50,000 vs Premier Auto 100,000).
+* **`included`**: "x% inclusive of excess protector and PVT" - within the band the benefit is part of the premium. It is
+  never offered or charged; it is listed with the free benefits as "... (included)", and asking for it adds nothing.
+* **`disabled`** (class-scoped): the card does not offer that extra for that class. It suppresses the provider-wide default
+  (Pioneer motorcycles and tuk-tuks have no excess protector and no passenger liability).
+* **Vehicle groups** (`rate_card_vehicle_groups`, editable under `/admin/rate-cards/providers/{id}/vehicle-groups`):
+  makes/models an insurer rates differently, matched on the form's make and model. A tier whose `risk_group` is the
+  group's code is used for those vehicles where it covers their value; everything else uses the ungrouped tiers.
+  A group may also carry a tighter age limit.
+* **`refer`**: a band the insurer quotes "on referral". The quote simply isn't offered - no guessed price - and the customer is
+  not shown an "insurer unavailable" message, because declining to price a case is not a failure.
+* **`psv_types`** on a class: which PSV types it prices (Sanlam Allianz and Pioneer price online-platform taxis only).
+
+### Heritage Insurance Company Kenya Ltd
+Private (individual): up to KES 1M every model 7% (min 50,000); above that the make/model group decides - "other models" 4.75% /
+3.5% / 3% and "high risk models" (all Subaru, Nissan, Honda, Mazda, Volkswagen, BMW, Ford and named Toyotas) 5% / 4% / 3% with
+the card's minimums; rare models (Porsche) 3.5% min 50,000. Third Party Only KES 10,000 a unit. Extras: excess protector,
+PVT, loss of use (KES 3,000). Commercial: general cartage 4.8%, own goods 4.0% (3 tonnes and below), institutional 3.5%, and
+the Third Party Only tonnage tables. Not applied: the Autocorrect discount, fleet rates, corporate private comprehensive
+(referred to HQ), own goods comprehensive above 3 tonnes, prime-mover comprehensive and Third Party Only above 30 tonnes
+(the card is silent on these, so they are referred). The card states no excesses or included benefits, so none are shown.
+
+### Sanlam Allianz General Insurance (K) Ltd
+Private: Standard Auto 6% / 5% / 4% (min 50,000) to KES 2.5M and Premier Auto 3% to KES 15M, with Premier's larger included benefits
+(by value band); Probox, Succeed, Sienta, Noah and Voxy pay 7.5% / 7.25% / 7% and are insured only up to 10 years old; rare
+makes and values above KES 15M are referred. Excess protector is charged up to KES 1.5M and included above. Commercial: own goods
+4.5% (min 50,000), general cartage 4.5% (min 100,000), tour vehicles 6%, driving schools 5.5%, institutional / school buses
+3.5%, agricultural and special vehicles 3.5%, ambulances and fire fighters 6%; online cabs 6.5% (min 75,000, min value
+850,000, max age 10). **Third Party Only and Third Party Fire & Theft are accepted only on an accommodation basis** (with non-motor
+property business of at least KES 5,000 premium), so they are not sold or quoted online; fleets, tankers, prime movers and
+special-vehicle Third Party Only are referred to underwriting. Renewals (loss-ratio loading) are not applied: these are new-business rates.
+
+### Pioneer Insurance Kenya - the updated card
+Every rate on the updated card already matched what was loaded; what changed is how benefits are described. Now modelled per
+class: excess protector and PVT charged below KES 1M and included from KES 1M on private cars (and always for fleets and the
+commercial hybrid cover); PVT free up to KES 5M and charged above on commercial, farm, construction, school bus and tour vehicles; both
+courtesy-car options (KES 4,500 / 10 days and KES 7,500 / 20 days); no excess protector or passenger liability on motorcycles and tuk-tuks;
+two passenger-liability prices on school buses. Pioneer was also unreachable for ordinary commercial vehicles (its hybrid class
+isn't a class the quote form selects), so the hybrid rates are now also loaded as Own Goods and General Cartage. For School bus,
+Tour vans and Asset the card's rate says "inclusive of EP & PVT" while its benefits column also lists EP prices - the rate
+cell is followed and those classes are marked **needs review** (the tour-van rate prints as "5.%" and is read as 5%).
+

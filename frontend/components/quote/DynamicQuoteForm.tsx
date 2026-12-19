@@ -24,12 +24,15 @@ export function DynamicQuoteForm({
   config,
   onSubmit,
   submitting,
+  initialAnswers,
 }: {
   config: CategoryConfig;
   onSubmit: (values: QuoteAnswers) => void;
   submitting: boolean;
+  /** Earlier answers to pre-fill - used when the customer comes back to this step from a later one. */
+  initialAnswers?: QuoteAnswers;
 }) {
-  const [values, setValues] = useState<QuoteAnswers>(() => initialValues(config));
+  const [values, setValues] = useState<QuoteAnswers>(() => ({ ...initialValues(config), ...initialAnswers }));
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   function handleChange(name: string, value: string) {

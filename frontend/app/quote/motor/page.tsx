@@ -12,6 +12,8 @@ import { DocumentChecklistCard } from "@/components/quote/DocumentChecklistCard"
 import { ApprovalWaitStep } from "@/components/quote/ApprovalWaitStep";
 import { ResumeQuoteCard } from "@/components/quote/ResumeQuoteCard";
 import { getStoredReferral } from "@/lib/referral";
+import { canNavigateTo, screenForIndex } from "@/lib/quoteNav";
+import { ReferralCodeField } from "@/components/ReferralCodeField";
 import { clearQuoteSession, loadQuoteSession, saveQuoteSession, type SavedQuoteSession } from "@/lib/quoteSession";
 import { api, isLoggedIn } from "@/lib/api";
 import type { ApplicationResult, CustomerProfile, NormalizedQuote, QuoteRequestResult } from "@/lib/types";
@@ -92,6 +94,12 @@ export default function MotorQuotePage() {
       setResult(res);
       setLastAnswers(values);
       setChosenCoverType(values.cover_type);
+      // These are new quotes: an application or chosen quote from an earlier set (the customer came
+      // back to Details and changed something) no longer matches them. A saved session offered on
+      // first load is also out of date now.
+      setApplication(null);
+      setSelectedQuote(null);
+      setResumable(null);
       // The backend resolves (or creates) a real guest Customer from the
       // form's owner_phone/owner_name and returns its id here - without
       // reading it back, a guest application would be created against the
@@ -126,6 +134,9 @@ export default function MotorQuotePage() {
       if (mine !== customiseSeq.current) return "superseded";
       setResult(res);
       setLastAnswers(answers);
+      // Re-priced quotes are new records, so a quote chosen earlier (customer came back to Compare) is stale.
+      setApplication(null);
+      setSelectedQuote(null);
       if (res.customer_id) setCustomerId(res.customer_id);
       return "ok";
     } catch (e) {
@@ -138,6 +149,13 @@ export default function MotorQuotePage() {
   }
 
   async function handleSelectQuote(quote: NormalizedQuote) {
+    // Coming back to Compare and choosing the quote that already has an application: carry on with
+    // that application. Opening a second one would be refused (the quote is already taken).
+    if (application && selectedQuote?.id === quote.id) {
+      setError(null);
+      setStep("documents");
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
@@ -154,6 +172,21 @@ export default function MotorQuotePage() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  // Progress-bar navigation (rules in lib/quoteNav.ts): a step opens once every step before it is complete.
+  const navState = {
+    step,
+    hasQuotes: !!result,
+    hasApplication: !!application && !!selectedQuote,
+    canEditDetails: !!lastAnswers,
+    busy: submitting,
+  };
+  function goToStep(index: number) {
+    const target = screenForIndex(index);
+    if (!target || !canNavigateTo(index, navState)) return;
+    setError(null);
+    setStep(target);
   }
 
   // What the quotes were actually priced as wins (a car too old for comprehensive is quoted as
@@ -183,7 +216,7 @@ export default function MotorQuotePage() {
       <p className="mt-1 text-ink-soft">Reference {result?.reference ?? "will appear once you submit"}</p>
 
       <div className="mt-8">
-        <QuoteFlowSteps current={stepIndex} />
+        <QuoteFlowSteps current={stepIndex} onNavigate={goToStep} canNavigate={(i) => canNavigateTo(i, navState)} />
       </div>
 
       {error && (
@@ -197,9 +230,19 @@ export default function MotorQuotePage() {
       )}
 
       {step === "form" && (
-        <Card>
-          <MotorQuoteForm onSubmit={handleFormSubmit} submitting={submitting} />
-        </Card>
+        <>
+          <ReferralCodeField className="mb-4" />
+          {application && (
+            <div className="mb-4 rounded-control bg-brand-tint px-4 py-3 text-sm text-ink">
+              You&apos;ve already chosen a quote. If you change your details you&apos;ll get a fresh set of quotes to choose
+              from; to keep your current quote, use <span className="font-semibold">Compare</span> or{" "}
+              <span className="font-semibold">Documents</span> above.
+            </div>
+          )}
+          <Card>
+            <MotorQuoteForm onSubmit={handleFormSubmit} submitting={submitting} initialValues={lastAnswers ?? undefined} />
+          </Card>
+        </>
       )}
 
       {step === "compare" && result && (

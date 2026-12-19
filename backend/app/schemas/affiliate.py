@@ -23,6 +23,7 @@ class AffiliateSettingsOut(BaseModel):
     window_months: int
     auto_approve: bool
     allow_self_enrollment: bool
+    reusable_customer_codes: bool = False
     updated_at: datetime
 
     model_config = {"from_attributes": True}
@@ -46,6 +47,7 @@ class AffiliateSettingsUpdate(BaseModel):
     window_months: int | None = Field(None, ge=1, le=120)
     auto_approve: bool | None = None
     allow_self_enrollment: bool | None = None
+    reusable_customer_codes: bool | None = None
 
 
 class RateRuleIn(BaseModel):

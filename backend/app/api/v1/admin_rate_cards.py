@@ -17,7 +17,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.security import require_roles
 from app.models.provider import InsuranceProvider
-from app.models.rate_card import RateCardExcess, RateCardExtension, RateCardFreeBenefit, RateCardTier, RateCardVehicleClass
+from app.models.rate_card import (
+    RateCardExcess,
+    RateCardExtension,
+    RateCardFreeBenefit,
+    RateCardTier,
+    RateCardVehicleClass,
+    RateCardVehicleGroup,
+)
 from app.schemas.rate_card import (
     ExcessIn,
     ExcessOut,
@@ -36,6 +43,8 @@ from app.schemas.rate_card import (
     VehicleClassDetailOut,
     VehicleClassOut,
     VehicleClassUpdate,
+    VehicleGroupIn,
+    VehicleGroupOut,
 )
 from app.services import motor_terms
 from app.services.rate_card_engine import RateCardIneligible, RateCardNotConfigured, compute_motor_premium
@@ -229,7 +238,11 @@ async def update_tier(tier_id: str, payload: TierIn, db: AsyncSession = Depends(
     tier = await db.get(RateCardTier, tier_id)
     if not tier:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Tier not found")
-    for field, value in payload.model_dump().items():
+    data = payload.model_dump()
+    for newer in ("per_unit_amount", "per_unit_above", "risk_group", "refer"):
+        if newer not in payload.model_fields_set:
+            data.pop(newer)  # an editor that doesn't know these fields must not wipe them
+    for field, value in data.items():
         setattr(tier, field, value)
     await db.commit()
     await db.refresh(tier)
@@ -269,7 +282,11 @@ async def update_extension(extension_id: str, payload: ExtensionIn, db: AsyncSes
     extension = await db.get(RateCardExtension, extension_id)
     if not extension:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Extension not found")
-    for field, value in payload.model_dump(exclude={"vehicle_class_id"}).items():
+    data = payload.model_dump(exclude={"vehicle_class_id"})
+    for newer in ("min_sum_insured", "max_sum_insured", "included", "disabled"):
+        if newer not in payload.model_fields_set:
+            data.pop(newer)  # an editor that doesn't know these fields must not reset them (e.g. "included")
+    for field, value in data.items():
         setattr(extension, field, value)
     await db.commit()
     await db.refresh(extension)
@@ -309,7 +326,11 @@ async def update_free_benefit(benefit_id: str, payload: FreeBenefitIn, db: Async
     benefit = await db.get(RateCardFreeBenefit, benefit_id)
     if not benefit:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Free benefit not found")
-    for field, value in payload.model_dump(exclude={"vehicle_class_id"}).items():
+    data = payload.model_dump(exclude={"vehicle_class_id"})
+    for newer in ("min_sum_insured", "max_sum_insured"):
+        if newer not in payload.model_fields_set:
+            data.pop(newer)
+    for field, value in data.items():
         setattr(benefit, field, value)
     await db.commit()
     await db.refresh(benefit)
@@ -430,3 +451,51 @@ async def preview_quote(provider_id: str, payload: RateCardQuotePreviewRequest, 
         "data_confidence": breakdown.data_confidence,
         "assumptions": breakdown.assumptions,
     }
+
+# --- Vehicle groups (make/model groups an insurer rates differently) ------------------------------
+
+
+@router.get("/providers/{provider_id}/vehicle-groups", response_model=list[VehicleGroupOut])
+async def list_vehicle_groups(provider_id: str, db: AsyncSession = Depends(get_db)):
+    await _get_provider_or_404(db, provider_id)
+    return (
+        await db.scalars(
+            select(RateCardVehicleGroup).where(RateCardVehicleGroup.provider_id == provider_id).order_by(RateCardVehicleGroup.code)
+        )
+    ).all()
+
+
+@router.post("/providers/{provider_id}/vehicle-groups", response_model=VehicleGroupOut, status_code=status.HTTP_201_CREATED)
+async def add_vehicle_group(provider_id: str, payload: VehicleGroupIn, db: AsyncSession = Depends(get_db)):
+    await _get_provider_or_404(db, provider_id)
+    if await db.scalar(
+        select(RateCardVehicleGroup).where(RateCardVehicleGroup.provider_id == provider_id, RateCardVehicleGroup.code == payload.code)
+    ):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"This provider already has a vehicle group '{payload.code}'")
+    group = RateCardVehicleGroup(id=uuid.uuid4(), provider_id=provider_id, **payload.model_dump())
+    db.add(group)
+    await db.commit()
+    await db.refresh(group)
+    return group
+
+
+@router.patch("/vehicle-groups/{group_id}", response_model=VehicleGroupOut)
+async def update_vehicle_group(group_id: str, payload: VehicleGroupIn, db: AsyncSession = Depends(get_db)):
+    group = await db.get(RateCardVehicleGroup, group_id)
+    if not group:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Vehicle group not found")
+    for field, value in payload.model_dump().items():
+        setattr(group, field, value)
+    await db.commit()
+    await db.refresh(group)
+    return group
+
+
+@router.delete("/vehicle-groups/{group_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_vehicle_group(group_id: str, db: AsyncSession = Depends(get_db)):
+    group = await db.get(RateCardVehicleGroup, group_id)
+    if not group:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Vehicle group not found")
+    await db.delete(group)
+    await db.commit()
+

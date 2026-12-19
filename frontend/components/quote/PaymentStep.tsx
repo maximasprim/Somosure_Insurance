@@ -226,6 +226,20 @@ export function PaymentStep({
         </div>
       )}
 
+      {/* Third Party Only (and any other plan that pays a month at a time) has a single way to pay: say plainly what it is. */}
+      {!payment && !financing && !hasChoice && !financeMode && selectedOption?.sticker_months_per_payment ? (
+        <div className="rounded-control bg-brand-tint px-4 py-3 text-sm text-ink">
+          <p className="font-medium">Paid monthly - a sticker for each month you pay</p>
+          <p className="mt-0.5 text-ink-soft">
+            Pay {formatKES(dueNowFor(selectedOption))} now for your first sticker
+            {selectedOption.schedule[0]?.cover_from && selectedOption.schedule[0]?.cover_to
+              ? `, valid ${new Date(`${selectedOption.schedule[0].cover_from}T00:00:00`).toLocaleDateString("en-KE", { day: "numeric", month: "short" })} to ${new Date(`${selectedOption.schedule[0].cover_to}T00:00:00`).toLocaleDateString("en-KE", { day: "numeric", month: "short", year: "numeric" })}`
+              : ""}
+            . Each month you pay the same amount again - premium, taxes and stamp duty - for the next month&apos;s sticker.
+          </p>
+        </div>
+      ) : null}
+
       {!payment && !financing && hasChoice && !financeMode && (
         <div className="flex flex-col gap-2">
           <p className="text-sm font-medium text-ink">How would you like to pay?</p>

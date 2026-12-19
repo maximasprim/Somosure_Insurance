@@ -13,7 +13,12 @@ from app.providers.registry import get_adapter
 from app.services import provisional_cover
 
 
-async def issue_policy(db: AsyncSession, application_id: str) -> Policy:
+async def issue_policy(
+    db: AsyncSession, application_id: str, sticker_window: tuple[date, date] | None = None
+) -> Policy:
+    """`sticker_window` is set when the first payment was one leg of a pay-a-month-for-a-month-of-sticker plan
+    (every Third Party Only policy): the first sticker then covers just that month, like each later one,
+    instead of the whole term."""
     application = await db.get(Application, application_id)
     if not application:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Application not found")
@@ -82,8 +87,17 @@ async def issue_policy(db: AsyncSession, application_id: str) -> Policy:
                 "policy_number": policy.policy_number,
                 "customer_id": str(policy.customer_id),
                 "category": quote_request.category if quote_request else None,
-                # Only for a provisional policy: the sticker then covers one month, not the whole term.
-                **({"valid_from": sticker_from.isoformat(), "valid_to": sticker_to.isoformat(), "provisional": True} if provisional else {}),
+                # A provisional policy, or the first leg of a monthly-sticker plan: the sticker covers one month,
+                # not the whole term.
+                **(
+                    {"valid_from": sticker_from.isoformat(), "valid_to": sticker_to.isoformat(), "provisional": True}
+                    if provisional
+                    else (
+                        {"valid_from": sticker_window[0].isoformat(), "valid_to": sticker_window[1].isoformat()}
+                        if sticker_window
+                        else {}
+                    )
+                ),
             },
         )
 

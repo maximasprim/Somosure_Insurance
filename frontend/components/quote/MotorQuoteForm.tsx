@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/Input";
 import { api } from "@/lib/api";
 import { COVER_TYPE_DESCRIPTIONS, MOTOR_EXCLUSIONS, extensionDescription } from "@/lib/coverDescriptions"; 
 import type { ExtraBenefitCatalogItem } from "@/lib/types";
-import { OTHER_OPTION, makesGrouped, modelsFor } from "@/lib/vehicleData";
+import { ALL_MAKES, OTHER_OPTION, makesGrouped, modelsFor } from "@/lib/vehicleData";
 
 // Kept intentionally short for the initial quote - the platform should ask
 // only what's needed to price the risk, not everything up front (spec §53:
@@ -45,40 +45,78 @@ export type MotorQuoteFormValues = z.infer<typeof motorQuoteSchema>;
 const VEHICLE_CLASS_OPTIONS = [
   { value: "", label: "Match automatically from usage above" },
   { value: "motor_private", label: "Private car" },
+  { value: "motor_private_corporate", label: "Private car (company-owned, not a fleet)" },
   { value: "motor_private_fleet_individual", label: "Private fleet (3+ vehicles, individual)" },
   { value: "motor_private_fleet_corporate", label: "Private fleet (5+ vehicles, corporate)" },
   { value: "motor_commercial_own_goods", label: "Commercial - own goods only" },
   { value: "motor_commercial_general_cartage", label: "Commercial - general cartage / hire & reward" },
   { value: "motor_commercial_prime_mover_tanker", label: "Prime mover / tanker" },
+  { value: "motor_commercial_prime_mover", label: "Prime mover (truck head - not a fuel tanker)" },
+  { value: "motor_commercial_institutional", label: "Institutional vehicle" },
   { value: "merchant_commercial_hybrid", label: "Merchant commercial hybrid" },
   { value: "motor_commercial_asset", label: "Commercial asset (plant & machinery)" },
   { value: "institution_corporate_bus", label: "Institution/corporate bus or passenger van" },
   { value: "school_bus", label: "School bus" },
   { value: "ambulance_fire", label: "Ambulance or fire engine" },
   { value: "motorcycle_own_use", label: "Motorcycle (corporate-owned, own use)" },
+  { value: "motorcycle_corporate_delivery", label: "Motorcycle (corporate & delivery)" },
+  { value: "tuktuk_corporate_delivery", label: "Tuk tuk (corporate & delivery)" },
+  { value: "farm_warehouses", label: "Farm or warehouse vehicle" },
+  { value: "construction", label: "Construction vehicle" },
+  { value: "asset_zero_mileage", label: "Zero-mileage asset (up to 3 years old)" },
   { value: "tractor_special_type", label: "Tractor / grader / caterpillar / bulldozer" },
   { value: "driving_school", label: "Driving school vehicle" },
   { value: "motor_trade", label: "Motor trade (road risk)" },
 ];
 
-export function MotorQuoteForm({ onSubmit, submitting }: { onSubmit: (v: MotorQuoteFormValues) => void; submitting: boolean }) {
+// Make / model dropdowns run on their own local choices (see below), so when the form is
+// re-opened with earlier answers those choices have to be rebuilt from the stored text:
+// a make or model that isn't in our lists goes under "Other" with what was typed.
+function initialMakeModel(values?: Partial<MotorQuoteFormValues>) {
+  const make = values?.make ?? "";
+  const model = values?.model ?? "";
+  const makeKnown = !!make && ALL_MAKES.includes(make);
+  const makeChoice = makeKnown ? make : make ? OTHER_OPTION : "";
+  const modelKnown = makeKnown && !!model && modelsFor(make).includes(model);
+  return {
+    makeChoice,
+    makeOther: makeKnown ? "" : make,
+    modelChoice: modelKnown ? model : model ? OTHER_OPTION : "",
+    modelOther: modelKnown ? "" : model,
+  };
+}
+
+export function MotorQuoteForm({
+  onSubmit,
+  submitting,
+  initialValues,
+}: {
+  onSubmit: (v: MotorQuoteFormValues) => void;
+  submitting: boolean;
+  /** Earlier answers to pre-fill - used when the customer comes back to this step from a later one. */
+  initialValues?: Partial<MotorQuoteFormValues>;
+}) {
   const {
     register,
     handleSubmit,
     control,
     setValue,
     formState: { errors, isSubmitted },
-  } = useForm<MotorQuoteFormValues>({ resolver: zodResolver(motorQuoteSchema), defaultValues: { usage: "private" } });
+  } = useForm<MotorQuoteFormValues>({
+    resolver: zodResolver(motorQuoteSchema),
+    defaultValues: { usage: "private", ...initialValues },
+  });
 
   // Make -> Model dropdowns. The form still stores plain strings in
   // `make` and `model` (exactly what the backend already receives); these
   // local choices just drive which dropdown/typing box produced them. Every
   // list has an "Other" escape hatch so a make or model that isn't in our
   // list can always be typed in.
-  const [makeChoice, setMakeChoice] = useState("");
-  const [makeOther, setMakeOther] = useState("");
-  const [modelChoice, setModelChoice] = useState("");
-  const [modelOther, setModelOther] = useState("");
+  const [initialChoices] = useState(() => initialMakeModel(initialValues));
+  const [makeChoice, setMakeChoice] = useState(initialChoices.makeChoice);
+  const [makeOther, setMakeOther] = useState(initialChoices.makeOther);
+  const [modelChoice, setModelChoice] = useState(initialChoices.modelChoice);
+  const [modelOther, setModelOther] = useState(initialChoices.modelOther);
   const { popular: popularMakes, others: otherMakes } = makesGrouped();
   const modelOptions = makeChoice && makeChoice !== OTHER_OPTION ? modelsFor(makeChoice) : [];
 

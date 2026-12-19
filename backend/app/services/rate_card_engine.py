@@ -10,6 +10,7 @@ tested directly (backend/tests/test_rate_card_engine.py) without going
 through the full quote-request flow.
 """
 
+import math
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
@@ -19,7 +20,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.provider import InsuranceProvider
-from app.models.rate_card import RateCardExcess, RateCardExtension, RateCardFreeBenefit, RateCardTier, RateCardVehicleClass
+from app.models.rate_card import (
+    RateCardExcess,
+    RateCardExtension,
+    RateCardFreeBenefit,
+    RateCardTier,
+    RateCardVehicleClass,
+    RateCardVehicleGroup,
+)
 from app.services import motor_terms
 
 # Kenyan motor insurance statutory levies (industry-standard, not
@@ -103,11 +111,29 @@ def resolve_cover_type(answers: dict[str, Any]) -> str:
     return "comprehensive" if cover_type == "comprehensive" else "tpo"
 
 
-def _select_tier(tiers: list[RateCardTier], answers: dict[str, Any]) -> tuple[RateCardTier, list[str]]:
+def _select_tier(
+    tiers: list[RateCardTier], answers: dict[str, Any], group_code: str | None = None
+) -> tuple[RateCardTier, list[str]]:
+    """Picks the tier for this request. Vehicles in a make/model group the insurer rates differently (see
+    RateCardVehicleGroup) use that group's tiers when one covers their value band; everything else - and any
+    value the group has no tier for - uses the ungrouped tiers exactly as before groups existed."""
+    if group_code:
+        grouped = [t for t in tiers if t.risk_group == group_code]
+        if grouped:
+            tier, notes = _pick_tier(grouped, answers, strict=True)
+            if tier is not None:
+                return tier, notes
+    return _pick_tier([t for t in tiers if not t.risk_group] or tiers, answers)
+
+
+def _pick_tier(
+    tiers: list[RateCardTier], answers: dict[str, Any], strict: bool = False
+) -> tuple[RateCardTier | None, list[str]]:
     """Picks the one tier that matches the request's band value. Returns
     the tier plus a list of human-readable assumption notes (e.g. "no
     tonnage given, used lightest band") so the caller can surface them in
-    the quote's coverage/metadata rather than silently guessing.
+    the quote's coverage/metadata rather than silently guessing. With
+    `strict`, a value outside every band returns no tier instead of the nearest one.
     """
     notes: list[str] = []
     band_unit = tiers[0].band_unit
@@ -142,6 +168,9 @@ def _select_tier(tiers: list[RateCardTier], answers: dict[str, Any]) -> tuple[Ra
         if lo <= value <= hi:
             return tier, notes
 
+    if strict:
+        return None, notes
+
     # Value falls outside every configured band (e.g. below the lowest
     # minimum) - use the nearest band rather than failing the whole quote,
     # but say so plainly.
@@ -153,14 +182,67 @@ def _select_tier(tiers: list[RateCardTier], answers: dict[str, Any]) -> tuple[Ra
     return nearest, notes
 
 
-def _tier_amount(tier: RateCardTier, sum_insured: Decimal) -> Decimal:
+def _tier_amount(tier: RateCardTier, sum_insured: Decimal, tonnage: Decimal | None = None) -> Decimal:
     if tier.rate_percent is not None:
         amount = sum_insured * (tier.rate_percent / Decimal("100"))
     else:
         amount = tier.flat_amount or Decimal("0")
     if tier.min_premium is not None:
         amount = max(amount, tier.min_premium)
+    # "25,000 + 500 for every additional tonne" (CIC, general cartage over 30 tonnes): the extra is charged for
+    # each started tonne above the tier's threshold. A tier without these fields adds nothing.
+    if tier.per_unit_amount and tier.per_unit_above is not None and tonnage is not None and tonnage > tier.per_unit_above:
+        amount += tier.per_unit_amount * Decimal(math.ceil(tonnage - tier.per_unit_above))
     return amount
+
+
+def _in_band(row: Any, value: Decimal) -> bool:
+    """Does this row's optional value band (min/max sum insured, both inclusive) contain the value?"""
+    low, high = getattr(row, "min_sum_insured", None), getattr(row, "max_sum_insured", None)
+    return (low is None or value >= low) and (high is None or value <= high)
+
+
+def _pick_by_code(rows: list[Any], class_id: Any, value: Decimal) -> dict[str, Any]:
+    """One row per code for a vehicle of this value. A class's own rows for a code override the provider-wide
+    ones (as they always have); within the winning set the row whose value band contains the vehicle is used, so
+    the same code can carry different prices for different bands. A code the class defines but has no band for at
+    this value is not offered - the class's word is final."""
+    class_rows: dict[str, list[Any]] = {}
+    wide_rows: dict[str, list[Any]] = {}
+    for row in rows:
+        if row.vehicle_class_id == class_id:
+            class_rows.setdefault(row.code, []).append(row)
+        elif row.vehicle_class_id is None:
+            wide_rows.setdefault(row.code, []).append(row)
+    chosen: dict[str, Any] = {}
+    for code in set(class_rows) | set(wide_rows):
+        for row in class_rows.get(code) or wide_rows.get(code) or []:
+            if _in_band(row, value):
+                chosen[code] = row
+                break
+    return chosen
+
+
+async def _resolve_group(db: AsyncSession, provider_id: Any, answers: dict[str, Any]) -> RateCardVehicleGroup | None:
+    """The make/model group (if any) this provider rates the vehicle in, from the form's `make` and `model`."""
+    make = str(answers.get("make") or "").strip().lower()
+    if not make:
+        return None
+    model = str(answers.get("model") or "").strip().lower()
+    groups = (
+        await db.scalars(
+            select(RateCardVehicleGroup).where(RateCardVehicleGroup.provider_id == provider_id).order_by(RateCardVehicleGroup.code)
+        )
+    ).all()
+    for group in groups:
+        if make in {str(m).strip().lower() for m in (group.makes or [])}:
+            return group
+        for pair in group.models or []:
+            pair_make, _, pair_model = str(pair).lower().partition("|")
+            pair_model = pair_model.strip()
+            if pair_make.strip() == make and pair_model and (model == pair_model or model.startswith(pair_model + " ")):
+                return group
+    return None
 
 
 @dataclass
@@ -215,20 +297,31 @@ async def compute_motor_premium(
 
     assumptions: list[str] = []
 
+    if vehicle_class.psv_types and str(answers.get("usage") or "").lower() == "psv":
+        psv_type = str(answers.get("psv_type") or "taxi_online").lower()
+        if psv_type not in {str(t).lower() for t in vehicle_class.psv_types}:
+            raise RateCardNotConfigured(
+                f"'{vehicle_class.label}' is priced for {', '.join(vehicle_class.psv_types)} only; "
+                f"'{psv_type}' vehicles are quoted by this insurer on referral."
+            )
+
+    group = await _resolve_group(db, provider_id, answers)
+    max_age = vehicle_class.max_vehicle_age_years
+    if group is not None and group.max_vehicle_age_years is not None:
+        max_age = group.max_vehicle_age_years if max_age is None else min(max_age, group.max_vehicle_age_years)
+
     # Comprehensive eligibility (spec: comprehensive only for vehicles up
     # to the broker's configured max age, and a broker-configured minimum
     # sum insured). Only enforced when the class has actually been
     # configured with one of these limits - a class left at the column
     # defaults (both NULL) prices exactly as it always has.
-    if cover_type == "comprehensive" and (
-        vehicle_class.min_sum_insured is not None or vehicle_class.max_vehicle_age_years is not None
-    ):
+    if cover_type == "comprehensive" and (vehicle_class.min_sum_insured is not None or max_age is not None):
         sum_insured_for_check = _to_decimal(answers.get("value"))
         eligibility = motor_terms.check_comprehensive_eligibility(
             sum_insured=sum_insured_for_check,
             vehicle_year=answers.get("year"),
             min_sum_insured=vehicle_class.min_sum_insured,
-            max_vehicle_age_years=vehicle_class.max_vehicle_age_years,
+            max_vehicle_age_years=max_age,
             today=date.today(),
         )
         assumptions.extend(eligibility.unchecked)
@@ -247,10 +340,21 @@ async def compute_motor_premium(
             f"'{vehicle_class.label}' has no {cover_type} rates configured for this provider yet."
         )
 
-    tier, tier_assumptions = _select_tier(tiers, answers)
+    tier, tier_assumptions = _select_tier(tiers, answers, group.code if group else None)
+    if tier.refer:
+        raise RateCardNotConfigured(
+            f"'{vehicle_class.label}': this vehicle or value is quoted by the insurer on referral - "
+            "no online price is given."
+        )
     assumptions.extend(tier_assumptions)
     sum_insured = _to_decimal(answers.get("value"))
-    base_premium = _tier_amount(tier, sum_insured)
+    tonnage = _to_decimal(answers.get("tonnage")) if answers.get("tonnage") not in (None, "") else None
+    base_premium = _tier_amount(tier, sum_insured, tonnage)
+
+    # Third Party Only is the insurer's one standard price: no add-ons to pick, no excess to tick or untick, and
+    # only the statutory levies and stamp duty on top. (Priced this way too when a comprehensive request was
+    # downgraded to TPO above, so those customers see exactly the same thing.)
+    is_tpo = cover_type == "tpo"
 
     if answers.get("cover_type") == "third_party_fire_theft" and cover_type == "tpo":
         assumptions.append(
@@ -261,6 +365,9 @@ async def compute_motor_premium(
     extensions_breakdown: list[dict[str, Any]] = []
     extensions_total = Decimal("0")
     requested_extensions = answers.get("extensions") or []
+    if is_tpo and requested_extensions:
+        assumptions.append("Extra benefits are not available on Third Party Only cover, so none were added.")
+        requested_extensions = []
     if requested_extensions:
         rows = (
             await db.scalars(
@@ -270,17 +377,15 @@ async def compute_motor_premium(
                 )
             )
         ).all()
-        # Prefer a class-specific override over the provider-wide default
-        # for the same code.
-        by_code: dict[str, RateCardExtension] = {}
-        for row in rows:
-            if row.vehicle_class_id == vehicle_class.id or row.vehicle_class_id is None:
-                if row.code not in by_code or row.vehicle_class_id == vehicle_class.id:
-                    by_code[row.code] = row
+        # Prefer a class-specific override over the provider-wide default for the same code, and within that the
+        # row whose value band contains this vehicle.
+        by_code = _pick_by_code(list(rows), vehicle_class.id, sum_insured)
 
         for code in requested_extensions:
             ext = by_code.get(code)
-            if not ext:
+            if ext is not None and ext.included and not ext.disabled:
+                continue  # already part of the premium - nothing to add or charge
+            if not ext or ext.disabled:
                 assumptions.append(f"Requested extension '{code}' is not configured for this provider - skipped.")
                 continue
             if ext.basis == "percent_of_sum_insured":
@@ -300,16 +405,28 @@ async def compute_motor_premium(
     # What else this provider offers for this class, priced for THIS vehicle (display only). Same
     # class-override-beats-provider-wide convention as above.
     offered_rows = (
-        await db.scalars(select(RateCardExtension).where(RateCardExtension.provider_id == provider_id))
-    ).all()
-    offered_by_code: dict[str, RateCardExtension] = {}
-    for row in offered_rows:
-        if row.vehicle_class_id == vehicle_class.id or row.vehicle_class_id is None:
-            if row.code not in offered_by_code or row.vehicle_class_id == vehicle_class.id:
-                offered_by_code[row.code] = row
+        []
+        if is_tpo  # nothing to offer on Third Party Only: not add-ons, not excess protectors
+        else (await db.scalars(select(RateCardExtension).where(RateCardExtension.provider_id == provider_id))).all()
+    )
+    offered_by_code = _pick_by_code(list(offered_rows), vehicle_class.id, sum_insured)
     chosen_codes = {e["code"] for e in extensions_breakdown}
     optional_extensions: list[dict[str, Any]] = []
+    included_benefits: list[dict[str, Any]] = []
     for code, ext in sorted(offered_by_code.items(), key=lambda kv: kv[1].label):
+        if ext.disabled:
+            continue  # the insurer does not offer this for this class
+        if ext.included:
+            # "Inclusive of excess protector and PVT": part of the premium, so shown as included, never as an add-on.
+            included_benefits.append(
+                {
+                    "code": code,
+                    "label": f"{ext.label} (included)",
+                    "limit_label": ext.limit_label or (f"Up to KES {ext.limit_amount:,.0f}" if ext.limit_amount is not None else None),
+                    "top_up_note": ext.notes,
+                }
+            )
+            continue
         is_excess_protector = code.startswith("excess_protector")
         if is_excess_protector and cover_type == "tpo":
             continue  # nothing to protect on a Third Party Only quote
@@ -340,11 +457,22 @@ async def compute_motor_premium(
     excess_rows = (
         await db.scalars(select(RateCardExcess).where(RateCardExcess.vehicle_class_id == vehicle_class.id))
     ).all()
+    # Where an excess depends on the vehicle's size (CIC: 20,000 up to 20 tonnes, 30,000 over), show the one that
+    # applies to this vehicle rather than every band.
+    excess_rows = [r for r in excess_rows if motor_terms.excess_applies(r.min_tonnes, r.max_tonnes, tonnage)]
+    if is_tpo:
+        # A Third Party Only policy has no own-damage, theft or driver-age excesses to choose between - just the
+        # insurer's standard third-party amount for this type and use of vehicle (property damage first).
+        excess_rows = sorted(
+            (r for r in excess_rows if motor_terms.is_third_party_peril(r.peril)),
+            key=lambda r: (r.peril != "third_party_property_damage", r.peril),
+        )
     excesses = [
         {
             "peril": row.peril,
             "label": row.label
             or (f"{row.rate_percent}% of sum insured, min Kshs. {row.min_amount}" if row.rate_percent else str(row.flat_amount)),
+            **({"standard": True} if is_tpo else {}),
         }
         for row in excess_rows
     ]
@@ -362,20 +490,20 @@ async def compute_motor_premium(
             )
         )
     ).all()
-    free_by_code: dict[str, RateCardFreeBenefit] = {}
-    for row in free_rows:
-        if row.vehicle_class_id == vehicle_class.id or row.vehicle_class_id is None:
-            if row.code not in free_by_code or row.vehicle_class_id == vehicle_class.id:
-                free_by_code[row.code] = row
-    free_benefits = [
-        {
-            "code": row.code,
-            "label": row.label,
-            "limit_label": row.limit_label or (f"Up to KES {row.limit_amount:,.0f}" if row.limit_amount is not None else None),
-            "top_up_note": row.top_up_note,
-        }
-        for row in sorted(free_by_code.values(), key=lambda r: r.label)
-    ]
+    free_by_code = _pick_by_code(list(free_rows), vehicle_class.id, sum_insured)
+    free_benefits = sorted(
+        [
+            {
+                "code": row.code,
+                "label": row.label,
+                "limit_label": row.limit_label or (f"Up to KES {row.limit_amount:,.0f}" if row.limit_amount is not None else None),
+                "top_up_note": row.top_up_note,
+            }
+            for row in free_by_code.values()
+        ]
+        + included_benefits,
+        key=lambda b: b["label"],
+    )
 
     # Broker-configured payment plans (pay in full / deposit + instalments
     # / straight monthly with a sticker per payment), priced against the
@@ -384,7 +512,12 @@ async def compute_motor_premium(
     # field existed.
     provider_row = await db.get(InsuranceProvider, provider_id)
     configured_plans = (provider_row.payment_plans or {}).get("plans") if provider_row else None
-    payment_plans = motor_terms.build_all_options(configured_plans, total, cover_type)
+    # Third Party Only is never paid for the year up front: each payment buys a one-month sticker.
+    payment_plans = (
+        motor_terms.build_tpo_options(configured_plans, total)
+        if is_tpo
+        else motor_terms.build_all_options(configured_plans, total, cover_type)
+    )
 
     return RateCardQuoteBreakdown(
         vehicle_class_label=vehicle_class.label,

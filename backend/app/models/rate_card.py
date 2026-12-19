@@ -23,7 +23,7 @@ one new line mapping the provider's name to RateCardAdapter.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Numeric, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -67,6 +67,11 @@ class RateCardVehicleClass(Base):
     # was requested. Only consulted when one of those two limits is set;
     # leaving both NULL (the default) enforces nothing, exactly as before
     # this field existed.
+
+    psv_types: Mapped[list | None] = mapped_column(JSON)
+    # Which PSV types this class prices (the quote form's psv_type values, e.g. ["taxi_online"]). NULL = every
+    # PSV type that resolves to this class, as before. An insurer whose card covers only online cabs sets this so
+    # a yellow-line taxi is not quoted at online-cab rates; the others are then simply not quoted by that insurer.
 
     source_document: Mapped[str | None] = mapped_column(String(500))
     # e.g. "AMACO Rating Guide - 2026 Revised Motor Rates (circulated 2 Jul 2026)"
@@ -116,6 +121,20 @@ class RateCardTier(Base):
     min_premium: Mapped[Numeric | None] = mapped_column(Numeric(14, 2))
     # floor applied after rate_percent * sum_insured is computed
 
+    per_unit_amount: Mapped[Numeric | None] = mapped_column(Numeric(14, 2))
+    per_unit_above: Mapped[Numeric | None] = mapped_column(Numeric(14, 2))
+    # "25,000 + 500 for every additional tonne": on a tonnage-banded tier, `per_unit_amount` is charged for every
+    # tonne the vehicle's `tonnage` is ABOVE `per_unit_above` (rounded up to a whole tonne), on top of the
+    # flat/percent amount. Both NULL (the default) adds nothing, exactly as before these columns existed.
+
+    risk_group: Mapped[str | None] = mapped_column(String(40))
+    # NULL = applies to every vehicle (the default, and all rows that existed before this column). Otherwise the
+    # code of a RateCardVehicleGroup: the row is used only for vehicles of that make/model group, and wins over the
+    # NULL rows for the same value band (e.g. Heritage's "high risk models" are rated above KES 1M).
+    refer: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # True = the insurer takes this band "on referral": no online price is given, the quote simply isn't offered
+    # (e.g. Sanlam Allianz above KES 15M, or Heritage own-goods trucks over 3 tonnes) rather than guessing one.
+
     label: Mapped[str | None] = mapped_column(String(150))
     # free text describing the band as the source document phrased it,
     # e.g. "1,500,000 - 2,499,999" or "9 - 15 tonnes"
@@ -151,6 +170,16 @@ class RateCardExtension(Base):
     # Display-only cover limit shown to the customer alongside the price,
     # e.g. "Up to KES 30,000". Never affects the premium calculation.
 
+    min_sum_insured: Mapped[Numeric | None] = mapped_column(Numeric(14, 2))
+    max_sum_insured: Mapped[Numeric | None] = mapped_column(Numeric(14, 2))
+    # Optional value band this row applies to (both inclusive; NULL = no limit). Several rows may share a code with
+    # different bands, e.g. an excess protector charged at 0.5% up to KES 1.5M and 0.25% above it.
+    included: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # True = within this band the benefit is INCLUDED in the premium: not offered or priced, listed as included.
+    disabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # True (on a class-scoped row) = the insurer does NOT offer this benefit for this class, which suppresses the
+    # provider-wide default (e.g. "no excess protector" on motorcycles).
+
 
 class RateCardFreeBenefit(Base):
     """An included ("free") benefit shown alongside a comprehensive quote -
@@ -184,6 +213,11 @@ class RateCardFreeBenefit(Base):
     cover_type: Mapped[str] = mapped_column(String(20), default="comprehensive")
     # comprehensive | tpo - which cover type this benefit applies to
 
+    min_sum_insured: Mapped[Numeric | None] = mapped_column(Numeric(14, 2))
+    max_sum_insured: Mapped[Numeric | None] = mapped_column(Numeric(14, 2))
+    # Optional value band (both inclusive; NULL = no limit), for cards whose included benefits change with the
+    # vehicle's value - e.g. Sanlam Allianz's Standard Auto up to KES 2.5M versus Premier Auto above it.
+
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -211,3 +245,33 @@ class RateCardExcess(Base):
     flat_amount: Mapped[Numeric | None] = mapped_column(Numeric(14, 2))
     min_amount: Mapped[Numeric | None] = mapped_column(Numeric(14, 2))
     label: Mapped[str | None] = mapped_column(String(150))
+    min_tonnes: Mapped[Numeric | None] = mapped_column(Numeric(8, 2))
+    max_tonnes: Mapped[Numeric | None] = mapped_column(Numeric(8, 2))
+    # Optional tonnage band this excess applies to, written the way rate cards word it: the vehicle must be OVER
+    # `min_tonnes` and UP TO AND INCLUDING `max_tonnes` (so "up to 20 tonnes" is max 20 and "over 20 tonnes" is min
+    # 20 - no gaps, no overlap). When the quote knows the vehicle's tonnage only the matching row is shown; with no
+    # tonnage given every row is shown with its own label. Both NULL = applies to every vehicle.
+
+class RateCardVehicleGroup(Base):
+    """A named group of makes/models an insurer rates differently - Heritage's "high risk models" (all Subarus,
+    Nissans, ... plus named Toyotas), Sanlam Allianz's Probox/Succeed/Sienta/Noah/Voxy group, rare and supercar
+    models. A RateCardTier with `risk_group` set to the group's code is used for vehicles in the group.
+
+    Matching is on the quote form's `make` and `model` answers, case-insensitively: `makes` lists makes where every
+    model is in the group; `models` lists "make|model" pairs for named models only.
+    """
+
+    __tablename__ = "rate_card_vehicle_groups"
+    __table_args__ = (UniqueConstraint("provider_id", "code", name="uq_rate_card_group_provider_code"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    provider_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("insurance_providers.id"), nullable=False)
+    code: Mapped[str] = mapped_column(String(40), nullable=False)
+    label: Mapped[str] = mapped_column(String(150))
+    makes: Mapped[list | None] = mapped_column(JSON)
+    models: Mapped[list | None] = mapped_column(JSON)
+    max_vehicle_age_years: Mapped[int | None] = mapped_column(Integer)
+    # A tighter age limit for vehicles in this group than the class's own (Sanlam Allianz: Probox and similar
+    # "up to 10 years only"). Enforced together with the class's limit; the stricter of the two applies.
+    notes: Mapped[str | None] = mapped_column(Text)
+

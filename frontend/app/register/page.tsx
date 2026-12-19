@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { AuthTopbar } from "@/components/AuthTopbar";
 import { api, storeSession } from "@/lib/api";
-import { getStoredReferral } from "@/lib/referral";
+import { getStoredReferral, rememberReferral } from "@/lib/referral";
 
 interface TokenResponse {
   access_token: string;
@@ -32,6 +32,8 @@ export default function RegisterPage() {
     setError(null);
     try {
       await api.post("/api/v1/auth/register", form);
+      // Keep a typed code the way a link's code is kept, so quotes asked for later carry it too.
+      if (form.referral_code.trim()) rememberReferral(form.referral_code);
       const res = await api.post<TokenResponse>("/api/v1/auth/login", { email: form.email, password: form.password });
       storeSession(res.access_token, res.refresh_token);
       router.push("/dashboard");

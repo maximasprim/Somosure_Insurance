@@ -43,6 +43,8 @@ export interface OptionalExtension {
 export interface ExcessLine {
   peril?: string;
   label: string;
+  /** True on a Third Party Only quote: the insurer's one fixed amount, not something the customer can change. */
+  standard?: boolean;
 }
 
 export interface NormalizedQuote {
@@ -625,6 +627,7 @@ export interface AffiliateSettings {
   window_months: number;
   auto_approve: boolean;
   allow_self_enrollment: boolean;
+  reusable_customer_codes: boolean;
   updated_at: string;
 }
 

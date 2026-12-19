@@ -14,6 +14,7 @@ import { ComingSoonCard, useCategoryAvailability } from "@/components/quote/Comi
 import type { QuoteAnswers } from "@/components/quote/DynamicQuoteForm";
 import { ResumeQuoteCard } from "@/components/quote/ResumeQuoteCard";
 import { getStoredReferral } from "@/lib/referral";
+import { ReferralCodeField } from "@/components/ReferralCodeField";
 import { clearQuoteSession, loadQuoteSession, saveQuoteSession, type SavedQuoteSession } from "@/lib/quoteSession";
 import { api, isLoggedIn } from "@/lib/api";
 import type { CategoryConfig } from "@/lib/quoteFields";
@@ -146,9 +147,12 @@ export function GenericQuoteFlow({ config }: { config: CategoryConfig }) {
       )}
 
       {step === "form" && availability !== "loading" && (
-        <Card>
-          <DynamicQuoteForm config={config} onSubmit={handleFormSubmit} submitting={submitting} />
-        </Card>
+        <>
+          <ReferralCodeField className="mb-4" />
+          <Card>
+            <DynamicQuoteForm config={config} onSubmit={handleFormSubmit} submitting={submitting} />
+          </Card>
+        </>
       )}
 
       {step === "compare" && result && (

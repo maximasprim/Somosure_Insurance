@@ -239,6 +239,74 @@ def build_all_options(
     return options
 
 
+# --------------------------------------------------------------------------
+# Third Party Only: never paid for a year up front
+# --------------------------------------------------------------------------
+
+# Third Party Only is not an annual product: the quoted TPO price (premium + levies + stamp duty) is what is paid for
+# ONE MONTH, and each such payment buys that month's sticker. The next month the same full amount is paid again for
+# the next sticker, for as long as the customer wants cover. Nothing is divided by twelve and nothing is waived on later
+# payments: every month carries the whole premium, the taxes and the stamp duty.
+TPO_PLAN_CODE = "tpo_monthly"
+TPO_PLAN_LABEL = "Pay monthly - a one-month sticker with each payment"
+# How many monthly payments the schedule lists (a year of cover). The customer may stop at any time: each payment
+# only ever buys its own month.
+TPO_SCHEDULE_MONTHS = 12
+
+
+def build_tpo_options(
+    plans: list[dict[str, Any]] | None, total: Decimal, start: date | None = None
+) -> list[dict[str, Any]]:
+    """The one way to pay for a Third Party Only quote: the FULL quoted amount each month, a one-month sticker per
+    payment. Never 'pay in full for the year', and never the total split up - so a broker's own instalment plans
+    (`plans`) do not apply to TPO and are ignored here."""
+    start = start or date.today()
+    total = total.quantize(TWO_PLACES)
+    schedule = [
+        {
+            "sequence": index + 1,
+            "kind": "installment",
+            "due_date": add_months(start, index).isoformat(),
+            "amount": str(total),
+            "cover_from": add_months(start, index).isoformat(),
+            "cover_to": (add_months(start, index + 1) - timedelta(days=1)).isoformat(),
+        }
+        for index in range(TPO_SCHEDULE_MONTHS)
+    ]
+    return [
+        {
+            "plan_code": TPO_PLAN_CODE,
+            "label": TPO_PLAN_LABEL,
+            "type": "installments",
+            "installments": TPO_SCHEDULE_MONTHS,
+            "deposit_percent": "0",
+            "due_now": str(total),
+            "sticker_months_per_payment": 1,
+            "schedule": schedule,
+        }
+    ]
+
+
+def is_third_party_peril(peril: str | None) -> bool:
+    """third_party_property_damage, third_party_bodily_injury - the only excesses that exist on a TPO policy."""
+    return (peril or "").startswith("third_party")
+
+
+def excess_applies(min_tonnes: Decimal | None, max_tonnes: Decimal | None, tonnage: Any) -> bool:
+    """Is this excess row for a vehicle of this size? Over `min_tonnes`, up to and including `max_tonnes`.
+    A row with no band, or a quote with no tonnage, always applies."""
+    if min_tonnes is None and max_tonnes is None:
+        return True
+    if tonnage in (None, ""):
+        return True
+    weight = to_decimal(tonnage)
+    if min_tonnes is not None and weight <= min_tonnes:
+        return False
+    if max_tonnes is not None and weight > max_tonnes:
+        return False
+    return True
+
+
 def find_option(options: list[dict[str, Any]], plan_code: str, installments: int) -> dict[str, Any] | None:
     for option in options:
         if option["plan_code"] == plan_code and int(option["installments"]) == int(installments):

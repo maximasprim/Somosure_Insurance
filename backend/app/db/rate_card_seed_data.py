@@ -613,6 +613,8 @@ CIC_CLASSES = [
         "excesses": [
             {"peril": "third_party_property_damage", "basis": "flat", "flat_amount": 7500,
              "label": "Third Party Property Damage - Kshs. 7,500"},
+            {"peril": "third_party_bodily_injury", "basis": "flat", "flat_amount": 0,
+             "label": "Third Party Bodily Injuries - Nil"},
             {"peril": "young_driver_under_21", "basis": "flat", "flat_amount": 5000,
              "label": "Young driver (under 21) - Kshs. 5,000 over and above normal excess"},
             {"peril": "novice_driver", "basis": "flat", "flat_amount": 5000,
@@ -651,6 +653,8 @@ CIC_CLASSES = [
              "limit_amount": 30000, "limit_label": "Max Kshs. 30,000"},
             {"code": "accessories_theft", "label": "Theft of accessories (jack, spanners)", "basis": "flat",
              "flat_amount": 1500, "limit_amount": 15000, "limit_label": "Max Kshs. 15,000"},
+            {"code": "political_violence", "label": "Political violence and terrorism", "basis": "percent_of_sum_insured",
+             "rate_percent": 0.25, "min_amount": 2500},
             {"code": "excess_protector_own_damage", "label": "Excess protector - Own Damage only",
              "basis": "percent_of_sum_insured", "rate_percent": 0.25, "min_amount": 5000,
              "limit_label": "Waives the Own Damage excess"},
@@ -678,6 +682,8 @@ CIC_CLASSES = [
         "excesses": [
             {"peril": "third_party_property_damage", "basis": "flat", "flat_amount": 7500,
              "label": "Third Party Property Damage - Kshs. 7,500"},
+            {"peril": "third_party_bodily_injury", "basis": "flat", "flat_amount": 0,
+             "label": "Third Party Bodily Injuries - Nil"},
             {"peril": "young_driver_under_21", "basis": "flat", "flat_amount": 5000,
              "label": "Young driver (under 21) - Kshs. 5,000 over and above normal excess"},
             {"peril": "novice_driver", "basis": "flat", "flat_amount": 5000,
@@ -737,6 +743,8 @@ CIC_CLASSES = [
         "excesses": [
             {"peril": "third_party_property_damage", "basis": "flat", "flat_amount": 10000,
              "label": "Third Party Property Damage - Kshs. 10,000"},
+            {"peril": "third_party_bodily_injury", "basis": "flat", "flat_amount": 0,
+             "label": "Third Party Bodily Injuries - Nil"},
             {"peril": "young_driver_under_21", "basis": "flat", "flat_amount": 7500,
              "label": "Young driver (under 21) - Kshs. 7,500 over and above normal excess"},
             {"peril": "novice_driver", "basis": "flat", "flat_amount": 7500,
@@ -762,8 +770,8 @@ CIC_CLASSES = [
         "based), single-unit is 7% - the lower fleet % is not applied by this system. Fleet Third Party rates: "
         "up to 3 tonnes Kshs. 12,000, 3-8 tonnes Kshs. 15,000, 8-20 tonnes Kshs. 17,000, 20-30 tonnes "
         "Kshs. 20,000, over 30 tonnes Kshs. 22,500 (single-unit figures are used as the priced tiers below). "
-        "Over 30 tonnes: Kshs. 25,000 plus Kshs. 500 for every additional tonne (base figure priced below; the "
-        "per-tonne addition is not applied automatically). Performance-based loading by 3-year loss ratio: up to "
+        "Over 30 tonnes: Kshs. 25,000 plus Kshs. 500 for every additional tonne over 30 (each started tonne counts; "
+        "applied automatically from the vehicle's tonnage). Performance-based loading by 3-year loss ratio: up to "
         "50% = charge basic rate, 51-60% = +5.0%, 61-70% = +7.5%, 71-80% = +10.0%, 81-90% = +12.5%, above 91% = "
         "+15%. Institutional vehicles: comprehensive 4% (performance-based), Third Party Only flat Kshs. 7,500 - "
         "not separately priced here; use this class's comprehensive tier and see notes for TPO.",
@@ -779,13 +787,15 @@ CIC_CLASSES = [
             {"cover_type": "tpo", "band_unit": "tonnes", "min_value": 20.01, "max_value": 30,
              "flat_amount": 25000, "min_premium": 25000, "label": "20 - 30 tonnes", "tier_order": 4},
             {"cover_type": "tpo", "band_unit": "tonnes", "min_value": 30.01, "max_value": None,
-             "flat_amount": 25000, "min_premium": 25000,
-             "label": "Over 30 tonnes (base; plus Kshs. 500/extra tonne - see notes)", "tier_order": 5},
+             "flat_amount": 25000, "min_premium": 25000, "per_unit_amount": 500, "per_unit_above": 30,
+             "label": "Over 30 tonnes: Kshs. 25,000 plus Kshs. 500 for every additional tonne over 30", "tier_order": 5},
         ],
         "excesses": [
-            {"peril": "third_party_property_damage", "basis": "flat", "flat_amount": 20000,
+            {"peril": "third_party_bodily_injury", "basis": "flat", "flat_amount": 0,
+             "label": "Third Party Bodily Injuries - Nil"},
+            {"peril": "third_party_property_damage", "basis": "flat", "flat_amount": 20000, "max_tonnes": 20,
              "label": "Third Party Property Damage, up to 20 tonnes - Kshs. 20,000"},
-            {"peril": "third_party_property_damage", "basis": "flat", "flat_amount": 30000,
+            {"peril": "third_party_property_damage", "basis": "flat", "flat_amount": 30000, "min_tonnes": 20,
              "label": "Third Party Property Damage, over 20 tonnes - Kshs. 30,000"},
             {"peril": "young_driver_under_21", "basis": "flat", "flat_amount": 10000,
              "label": "Young driver (under 21) - Kshs. 10,000 over and above normal excess"},
@@ -828,13 +838,47 @@ CIC_CLASSES = [
         "notes": "Performance-based loading by 3-year loss ratio applies (see motor_commercial_general_cartage "
         "notes) - not applied automatically.",
         "tiers": [
-            {"cover_type": "comprehensive", "band_unit": "sum_insured", "rate_percent": 4.0, "min_premium": 50000,
-             "label": "Flat rate, before performance-based loading", "tier_order": 1},
+            {"cover_type": "comprehensive", "band_unit": "sum_insured", "rate_percent": 4.0, "min_premium": None,
+             "label": "Flat rate, before performance-based loading (CIC states no minimum premium for this row)", "tier_order": 1},
             {"cover_type": "tpo", "band_unit": "none", "flat_amount": 7500, "min_premium": 7500,
              "label": "Flat rate", "tier_order": 1},
         ],
     },
 ]
+
+# CIC lists Prime mover under General Cartage (its Third Party table), so it carries General Cartage's excess schedule.
+_cic_gc = next(c for c in CIC_CLASSES if c["code"] == "motor_commercial_general_cartage")
+_cic_pm = next(c for c in CIC_CLASSES if c["code"] == "motor_commercial_prime_mover")
+_cic_pm.setdefault("excesses", []).extend(dict(e) for e in _cic_gc["excesses"])
+
+# CIC's Motor Private card prices FLEET business too, and the quote form offers the two fleet classes:
+#  * Individual, 3 or more vehicles: comprehensive uses the same value bands as a single unit; only Third Party
+#    drops, from Kshs 7,500 to Kshs 6,500.
+#  * Corporate: "Rate (Fleet & Non Fleet)" - identical to the corporate class.
+import copy as _copy
+
+_cic_private = next(c for c in CIC_CLASSES if c["code"] == "motor_private")
+_cic_corporate = next(c for c in CIC_CLASSES if c["code"] == "motor_private_corporate")
+
+_cic_fleet_individual = _copy.deepcopy(_cic_private)
+_cic_fleet_individual["code"] = "motor_private_fleet_individual"
+_cic_fleet_individual["label"] = "Motor Private - Individual fleet (3 or more vehicles)"
+for _tier in _cic_fleet_individual["tiers"]:
+    if _tier["cover_type"] == "tpo":
+        _tier.update({"flat_amount": 6500, "min_premium": 6500, "label": "Third Party Fleet Rate (3 or more units)"})
+_cic_fleet_individual["notes"] = (
+    "Three or more vehicles registered under one name (Note 1). Comprehensive uses the same value bands as a single "
+    "unit (minimum premium Kshs. 37,500); the Third Party fleet rate is Kshs. 6,500 flat per unit instead of 7,500."
+)
+
+_cic_fleet_corporate = _copy.deepcopy(_cic_corporate)
+_cic_fleet_corporate["code"] = "motor_private_fleet_corporate"
+_cic_fleet_corporate["label"] = "Motor Private - Corporate fleet"
+_cic_fleet_corporate["notes"] = (
+    "CIC prices corporate fleet and non-fleet business identically (comprehensive 4%, Third Party Kshs. 6,500). "
+    + _cic_corporate["notes"].split("Comprehensive and Third Party rates are the same for fleet and non-fleet corporate business.", 1)[-1].strip()
+)
+CIC_CLASSES.extend([_cic_fleet_individual, _cic_fleet_corporate])
 
 # Shared across every CIC motor commercial class above (windscreen through
 # authorized repair limit are identical figures in both CIC source
@@ -876,3 +920,14 @@ for _cic_class in CIC_CLASSES:
              "limit_label": "Up to Kshs. 50,000", "top_up_note": "Kshs. 1,000 for every additional Kshs. 10,000 cover",
              "cover_type": "comprehensive"}
         )
+
+# ---------------------------------------------------------------------------
+# December 2026: Pioneer's updated rating card (per-class included / charged / not-offered benefits, the second
+# courtesy-car option, and the canonical commercial classes the quote form selects). The new insurers added in the
+# same release (Heritage, Sanlam Allianz) live in rate_card_seed_data_2026.py.
+# ---------------------------------------------------------------------------
+from app.db.rate_card_seed_data_2026 import PIONEER_NEW_PROVIDER_EXTENSIONS, apply_pioneer_updates  # noqa: E402
+
+apply_pioneer_updates(PIONEER_CLASSES)
+PIONEER_PROVIDER_EXTENSIONS.extend(PIONEER_NEW_PROVIDER_EXTENSIONS)
+

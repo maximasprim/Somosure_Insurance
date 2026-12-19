@@ -77,7 +77,7 @@ export default function AdminAnalyticsPage() {
       setForbidden(false);
     } catch (e) {
       const message = e instanceof Error ? e.message : "Could not load the analytics";
-      // Staff roles without report access (e.g. underwriters) still land here;
+      // agents roles without report access (e.g. underwriters) still land here;
       // they get the shortcuts instead of an error.
       if (/insufficient permissions|403/i.test(message)) setForbidden(true);
       else setError(message);
@@ -103,13 +103,13 @@ export default function AdminAnalyticsPage() {
   const rangePhrase = RANGE_OPTIONS.find((o) => o.days === days)?.phrase ?? `${days} days`;
 
   return (
-    <main className="mx-auto max-w-8xl px-3 py-4">
+    <main className="mx-auto max-w-8xl px-2 py-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Reports &amp; analytics</h1>
           <p className="mt-1 text-sm text-ink-soft">
             {forbidden
-              ? "Shortcuts to everything staff can manage."
+              ? "Shortcuts to everything agents can manage."
               : `How the business is doing over the last ${rangePhrase}, compared with the period before.`}
           </p>
         </div>
@@ -276,7 +276,7 @@ export default function AdminAnalyticsPage() {
 
       {/* <section className="mt-12 border-t border-neutral-border pt-8">
         <h2 className="mb-1 text-lg font-semibold">Shortcuts</h2>
-        <p className="mb-6 text-sm text-ink-soft">Everything staff can manage, in one place.</p>
+        <p className="mb-6 text-sm text-ink-soft">Everything agents can manage, in one place.</p>
         <AdminQuickLinks />
       </section> */}
     </main>

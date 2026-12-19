@@ -69,6 +69,7 @@ async def get_affiliate_settings(db: AsyncSession) -> AffiliateSettings:
             window_months=12,
             auto_approve=False,
             allow_self_enrollment=False,
+            reusable_customer_codes=False,
             existing_customer_reward="commission",
             discount_type="percent",
             discount_value=Decimal("0.00"),

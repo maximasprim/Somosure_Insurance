@@ -53,6 +53,11 @@ async def _resolve_plan_leg(db: AsyncSession, application: Application, plan_cod
             status.HTTP_409_CONFLICT,
             f"'{plan_code}' with {installments} instalment(s) is not one of the payment plans offered for this quote.",
         )
+    if option.get("plan_code") == motor_terms.TPO_PLAN_CODE:
+        # Third Party Only is the full quoted amount every month, never the total split up. Rebuilt here from the
+        # quote's own total (so a quote saved before that rule still charges the right amount, and the sticker
+        # windows start from today rather than from when the quote was made).
+        option = motor_terms.build_tpo_options(None, Decimal(str(quote.total)))[0]
     return quote, option
 
 
@@ -120,6 +125,17 @@ async def initiate_payment(
             quote = await db.get(Quote, application.quote_id)
             if not quote:
                 raise HTTPException(status.HTTP_404_NOT_FOUND, "The original quote for this application could not be found")
+            offered = (quote.payment_options or {}).get("plans") or []
+            if (
+                offered
+                and (quote.provider_metadata or {}).get("cover_type") == "tpo"
+                and not any(p.get("type") == "full" for p in offered)
+            ):
+                # Third Party Only is never paid for a year at once: each payment buys a month's sticker.
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT,
+                    "Third Party Only cover is paid monthly, one month's sticker at a time - please choose the monthly payment option.",
+                )
             charge_amount = str(max(Decimal(str(quote.total)) - discount, Decimal("1.00")))
 
     payment = Payment(
@@ -245,7 +261,18 @@ async def _issue_policy_after_payment(db: AsyncSession, payment: Payment) -> Non
         # First successful payment for this application - issue as before,
         # whether it was paid in full, as a deposit, or as instalment #1 of a plan.
         try:
-            policy = await issue_policy(db, str(payment.application_id))
+            # If this first payment is one leg of a plan that pays a month at a time (always the case for Third
+            # Party Only), the first sticker covers that month only - exactly like every later leg's sticker.
+            first_leg = next(
+                (row for row in (payment.schedule or []) if int(row.get("sequence", -1)) == (payment.installment_sequence or -1)),
+                None,
+            )
+            window = (
+                (date.fromisoformat(first_leg["cover_from"]), date.fromisoformat(first_leg["cover_to"]))
+                if first_leg and first_leg.get("cover_from") and first_leg.get("cover_to")
+                else None
+            )
+            policy = await issue_policy(db, str(payment.application_id), sticker_window=window)
             payment.policy_id = policy.id
             await db.commit()
         except Exception:

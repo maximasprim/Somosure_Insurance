@@ -20,6 +20,22 @@ function pricedCodes(quotes: NormalizedQuote[]): Set<string> {
   return codes;
 }
 
+/** Third Party Only: one standard price, nothing to tick, paid a month at a time with a one-month sticker each time. */
+function isTpo(q: NormalizedQuote): boolean {
+  return q.provider_metadata?.cover_type === "tpo";
+}
+
+/** The monthly pay-as-you-go-with-a-sticker plan a TPO quote carries (first payment = first month's sticker). */
+function monthlyPlanOf(q: NormalizedQuote) {
+  return (q.payment_options.plans ?? []).find((p) => p.type === "installments" && p.sticker_months_per_payment === 1) ?? null;
+}
+
+function formatDay(iso: string | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(`${iso}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString("en-KE", { day: "numeric", month: "short", year: "numeric" });
+}
+
 function excessesOf(q: NormalizedQuote): ExcessLine[] {
   const raw = (q.deductibles as { excesses?: unknown }).excesses;
   return Array.isArray(raw) ? (raw as ExcessLine[]).filter((e) => e && typeof e.label === "string") : [];
@@ -47,9 +63,19 @@ function Line({ label, value }: { label: string; value?: string | null }) {
 }
 
 /** A collapsible section with a divider above it and a chevron that turns when open. */
-function Section({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
+function Section({
+  title,
+  count,
+  defaultOpen = false,
+  children,
+}: {
+  title: string;
+  count?: number;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <details className="group border-t border-neutral-border py-3">
+    <details open={defaultOpen || undefined} className="group border-t border-neutral-border py-3">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
         <span className="min-w-0">
           {title}
@@ -142,7 +168,10 @@ export function QuoteComparison({
       )}
       <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
         {quotes.map((q) => {
-          const options = onCustomise ? optionsOf(q) : [];
+          const tpo = isTpo(q);
+          const monthly = tpo ? monthlyPlanOf(q) : null;
+          const firstLeg = monthly?.schedule[0];
+          const options = onCustomise && !tpo ? optionsOf(q) : []; // nothing to tick on Third Party Only
           const protectors = options.filter((o) => o.kind === "excess_protector");
           const extras = options.filter((o) => o.kind !== "excess_protector");
           const excesses = excessesOf(q);
@@ -177,13 +206,33 @@ export function QuoteComparison({
                 </div>
               </div>
 
-              <div>
-                <p className="font-display text-3xl font-extrabold text-ink">{formatKES(shown(q).total)}</p>
-                <p className="mt-0.5 text-xs text-ink-soft">
-                  Premium {formatKES(shown(q).premium)} · Taxes {formatKES(shown(q).taxes)} · Fees {formatKES(shown(q).fees)}
-                </p>
-                {singleExcess && <p className="mt-1.5 text-sm text-ink-soft">Excess: {singleExcess}</p>}
-              </div>
+              {monthly && firstLeg ? (
+                <div>
+                  <p className="font-display text-3xl font-extrabold text-ink">
+                    {formatKES(monthly.due_now)}
+                    <span className="ml-1 text-base font-semibold text-ink-soft">a month</span>
+                  </p>
+                  <p className="mt-0.5 text-sm text-ink">
+                    Each payment gives you a one-month sticker
+                    {formatDay(firstLeg.cover_from) && formatDay(firstLeg.cover_to)
+                      ? ` (your first runs ${formatDay(firstLeg.cover_from)} to ${formatDay(firstLeg.cover_to)})`
+                      : ""}
+                    . Pay the same amount each month to stay covered.
+                  </p>
+                  <p className="mt-0.5 text-xs text-ink-soft">
+                    Each month: premium {formatKES(shown(q).premium)} · taxes {formatKES(shown(q).taxes)} · stamp duty{" "}
+                    {formatKES(shown(q).fees)}
+                  </p>
+                </div>
+              ) : (
+                <div>
+                  <p className="font-display text-3xl font-extrabold text-ink">{formatKES(shown(q).total)}</p>
+                  <p className="mt-0.5 text-xs text-ink-soft">
+                    Premium {formatKES(shown(q).premium)} · Taxes {formatKES(shown(q).taxes)} · Fees {formatKES(shown(q).fees)}
+                  </p>
+                  {singleExcess && <p className="mt-1.5 text-sm text-ink-soft">Excess: {singleExcess}</p>}
+                </div>
+              )}
 
               {confidenceNotice && (
                 <p className="rounded-control bg-brand-tint px-3 py-2 text-xs text-ink-soft">{confidenceNotice}</p>
@@ -260,12 +309,21 @@ export function QuoteComparison({
               )}
 
               {excesses.length > 0 && (
-                <Section title="What you pay if you claim (excess)" count={excesses.length}>
+                <Section
+                  title={tpo ? "Your excess (a fixed amount)" : "What you pay if you claim (excess)"}
+                  count={tpo ? undefined : excesses.length}
+                  defaultOpen={tpo}
+                >
                   <ul className="divide-y divide-neutral-border">
                     {excesses.map((e, i) => (
                       <Line key={`${e.peril ?? "excess"}-${i}`} label={e.label} />
                     ))}
                   </ul>
+                  {tpo && (
+                    <p className="mt-2 text-xs text-ink-soft">
+                      This is the insurer&rsquo;s standard amount for your type of vehicle. It can&rsquo;t be changed or bought off.
+                    </p>
+                  )}
                   {protectors.length > 0 && (
                     <p className="mt-2 text-xs text-ink-soft">
                       Want to avoid these? Tick an excess protector under &ldquo;Customise your cover&rdquo;.

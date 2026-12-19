@@ -16,6 +16,7 @@ from app.models.provider import InsuranceProvider
 from app.models.quote import Quote, QuoteRequest
 from app.providers.registry import get_adapter
 from app.core.config import get_settings
+from app.services.rate_card_engine import RateCardIneligible, RateCardNotConfigured
 
 logger = logging.getLogger("somosure.quote_service")
 
@@ -153,6 +154,12 @@ async def request_quotes(
         # 3. Everything below is your original code, unchanged.
         try:
             normalized_quotes = await adapter.get_quotes_bulk(category, answers)
+        except (RateCardNotConfigured, RateCardIneligible) as exc:
+            # Not a failure: this insurer simply doesn't price this vehicle/cover online (e.g. it quotes that band
+            # on referral, or doesn't sell Third Party Only on its own). It sits out; nothing is wrong, so the
+            # customer is not told an insurer was "temporarily unavailable".
+            logger.info("Provider %s does not quote this request: %s", provider.name, exc)
+            return []
         except Exception:
             logger.exception("Provider %s failed to return a quote", provider.name)
             any_failure = True

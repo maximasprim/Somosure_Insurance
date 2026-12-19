@@ -12,6 +12,7 @@ import app.models  # noqa: F401 - guarantees every model is registered on
 # classes directly (see app/models/__init__.py for why this matters).
 from app.api.v1 import admin, admin_affiliates, admin_audit, admin_claims, admin_content, admin_customers, admin_ops, admin_rate_cards, admin_users, applications, auth, automation, claims, content, contact, financing, leads, me, partners, payments, policies, quotes, reports, search, stickers, whatsapp
 from app.api.v1 import admin_ipf, admin_partner_applications, admin_posting, admin_sales, admin_pricing, admin_sales_import, affiliate_me, internal_cron, partner_applications, admin_customer_list, admin_sales_import_auto
+from app.api.v1 import referrals
 from app.audit.capture import install as install_audit_capture
 from app.audit.middleware import AuditMiddleware
 from app.core.config import get_settings
@@ -83,6 +84,7 @@ app.include_router(admin.router)
 app.include_router(admin_audit.router)
 app.include_router(admin_affiliates.router)
 app.include_router(affiliate_me.router)
+app.include_router(referrals.router)
 app.include_router(partner_applications.router)
 app.include_router(admin_partner_applications.router)
 app.include_router(admin_users.router)

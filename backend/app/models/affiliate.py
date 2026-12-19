@@ -60,6 +60,10 @@ class AffiliateSettings(Base):
     auto_approve: Mapped[bool] = mapped_column(Boolean, default=False)
     # True: any customer may turn themselves into an affiliate (reusable code).
     allow_self_enrollment: Mapped[bool] = mapped_column(Boolean, default=False)
+    # False (the original behaviour): an ordinary customer's referral code works for ONE friend, then is used up.
+    # True: it stays open, so any number of friends can use it, each credited and rewarded on their own - the
+    # same way an affiliate's reusable code already works.
+    reusable_customer_codes: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

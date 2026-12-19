@@ -58,6 +58,7 @@ export function RatesTab() {
           window_months: Number(settings.window_months),
           auto_approve: settings.auto_approve,
           allow_self_enrollment: settings.allow_self_enrollment,
+          reusable_customer_codes: Boolean(settings.reusable_customer_codes),
         },
         { reason }
       );
@@ -207,6 +208,16 @@ export function RatesTab() {
           <label className="flex items-start gap-2">
             <input type="checkbox" className="mt-0.5" disabled={!canEdit} checked={settings.allow_self_enrollment} onChange={(e) => set("allow_self_enrollment", e.target.checked)} />
             <span><span className="font-medium text-ink">Let customers become affiliates themselves.</span> <span className="text-ink-soft">Otherwise only you can enrol people.</span></span>
+          </label>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" className="mt-0.5" disabled={!canEdit} checked={Boolean(settings.reusable_customer_codes)} onChange={(e) => set("reusable_customer_codes", e.target.checked)} />
+            <span>
+              <span className="font-medium text-ink">Let a customer&apos;s own referral code bring in more than one friend.</span>{" "}
+              <span className="text-ink-soft">
+                Each friend who uses it is credited and rewarded separately, the way an affiliate&apos;s code already works, so one code can earn many times.
+                Leave off to keep it to one friend per code. A code a friend has already used stays used; customers get a fresh, reusable one.
+              </span>
+            </span>
           </label>
         </div>
 

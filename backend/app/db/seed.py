@@ -20,11 +20,27 @@ from app.db.rate_card_seed_data import (
     PIONEER_CLASSES,
     PIONEER_PROVIDER_EXTENSIONS,
     PIONEER_SOURCE,
-    PROVIDERS as RATE_CARD_PROVIDERS,
+    PROVIDERS as _BASE_RATE_CARD_PROVIDERS,
+)
+from app.db.rate_card_seed_data_2026 import (
+    HERITAGE_CLASSES,
+    HERITAGE_GROUPS,
+    HERITAGE_SOURCE_PRIVATE,
+    PROVIDERS_2026,
+    SANLAM_CLASSES,
+    SANLAM_GROUPS,
+    SANLAM_SOURCE,
 )
 from app.models.automation import AutomationRule
 from app.models.provider import InsuranceProvider
-from app.models.rate_card import RateCardExcess, RateCardExtension, RateCardFreeBenefit, RateCardTier, RateCardVehicleClass
+from app.models.rate_card import (
+    RateCardExcess,
+    RateCardExtension,
+    RateCardFreeBenefit,
+    RateCardTier,
+    RateCardVehicleClass,
+    RateCardVehicleGroup,
+)
 from app.models.user import Role
 
 ROLES = [
@@ -127,10 +143,20 @@ DEFAULT_RULES = [
 ]
 
 
+RATE_CARD_PROVIDERS = [*_BASE_RATE_CARD_PROVIDERS, *PROVIDERS_2026]
+
+# Make/model groups an insurer rates differently (see RateCardVehicleGroup), by provider key.
+_RATE_CARD_GROUPS = {
+    "heritage insurance company kenya": HERITAGE_GROUPS,
+    "sanlam allianz": SANLAM_GROUPS,
+}
+
 _RATE_CARD_SOURCES = {
     "amaco": (AMACO_SOURCE, AMACO_CLASSES, AMACO_PROVIDER_EXTENSIONS, []),
     "pioneer insurance kenya": (PIONEER_SOURCE, PIONEER_CLASSES, PIONEER_PROVIDER_EXTENSIONS, []),
     "cic": (CIC_SOURCE_PRIVATE, CIC_CLASSES, [], CIC_PROVIDER_FREE_BENEFITS),
+    "heritage insurance company kenya": (HERITAGE_SOURCE_PRIVATE, HERITAGE_CLASSES, [], []),
+    "sanlam allianz": (SANLAM_SOURCE, SANLAM_CLASSES, [], []),
     # CIC_SOURCE_PRIVATE is the fallback for classes that don't set their
     # own "source_document" key - the private classes rely on it, the
     # commercial ones below explicitly override to CIC_SOURCE_COMMERCIAL.
@@ -169,6 +195,15 @@ async def seed_rate_cards(db) -> tuple[int, int]:
 
         source_document, class_defs, provider_extensions, provider_free_benefits = _RATE_CARD_SOURCES[key]
 
+        for group_def in _RATE_CARD_GROUPS.get(key, []):
+            existing_group = await db.scalar(
+                select(RateCardVehicleGroup).where(
+                    RateCardVehicleGroup.provider_id == provider.id, RateCardVehicleGroup.code == group_def["code"]
+                )
+            )
+            if not existing_group:
+                db.add(RateCardVehicleGroup(id=uuid.uuid4(), provider_id=provider.id, **group_def))
+
         for class_def in class_defs:
             existing_class = await db.scalar(
                 select(RateCardVehicleClass).where(
@@ -189,6 +224,7 @@ async def seed_rate_cards(db) -> tuple[int, int]:
                 label=class_def["label"],
                 min_sum_insured=class_def.get("min_sum_insured"),
                 max_vehicle_age_years=class_def.get("max_vehicle_age_years"),
+                psv_types=class_def.get("psv_types"),
                 comprehensive_ineligible_action=class_def.get("comprehensive_ineligible_action", "downgrade_to_tpo"),
                 source_document=class_def.get("source_document", source_document),
                 data_confidence=confidence,
@@ -324,7 +360,7 @@ async def seed() -> None:
             f"Seeded {len(ROLES)} roles, {len(DEMO_PROVIDERS)} demo providers, "
             f"1 demo aggregator, {len(REAL_PROVIDER_CANDIDATES)} real (pending-integration) providers, "
             f"{len(DEFAULT_RULES)} automation rules, and {rate_card_providers_created} rate-card provider(s) "
-            f"with {rate_card_classes_created} vehicle classes (AMACO + Pioneer Insurance Kenya + CIC)."
+            f"with {rate_card_classes_created} vehicle classes (AMACO, Pioneer, CIC, Heritage, Sanlam Allianz)."
         )
 
 
