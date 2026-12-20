@@ -30,3 +30,18 @@
     }
   }
 }
+
+@layer components {
+  /* Edge fades that appear only while there is more to scroll to (pure CSS, no JS): used by the quote cards. */
+  @media (min-width: 768px) {
+    .scroll-shadows {
+      scrollbar-width: thin;
+      background:
+        linear-gradient(#fff 30%, rgba(255, 255, 255, 0)) 0 0 / 100% 2rem no-repeat local,
+        linear-gradient(rgba(255, 255, 255, 0), #fff 70%) 0 100% / 100% 2rem no-repeat local,
+        radial-gradient(farthest-side at 50% 0, rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0)) 0 0 / 100% 0.75rem no-repeat scroll,
+        radial-gradient(farthest-side at 50% 100%, rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0)) 0 100% / 100% 0.75rem no-repeat scroll;
+      background-color: #fff;
+    }
+  }
+}
