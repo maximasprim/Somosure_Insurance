@@ -34,6 +34,7 @@ from app.schemas.rate_card import (
     FreeBenefitOut,
     PaymentPlanIn,
     PaymentPlansUpdate,
+    QuoteScope,
     RateCardProviderCreate,
     RateCardProviderOut,
     RateCardQuotePreviewRequest,
@@ -46,7 +47,7 @@ from app.schemas.rate_card import (
     VehicleGroupIn,
     VehicleGroupOut,
 )
-from app.services import motor_terms
+from app.services import motor_terms, provider_scope
 from app.services.rate_card_engine import RateCardIneligible, RateCardNotConfigured, compute_motor_premium
 
 router = APIRouter(
@@ -381,6 +382,27 @@ async def apply_payment_plan_template(provider_id: str, db: AsyncSession = Depen
     return plans
 
 
+# --- When this insurer opens ------------------------------------------------
+
+
+@router.get("/providers/{provider_id}/quote-scope", response_model=QuoteScope)
+async def get_quote_scope(provider_id: str, db: AsyncSession = Depends(get_db)):
+    """Which kinds of motor request this insurer opens for. `open_for` null = no restriction (opens for all)."""
+    provider = await _get_provider_or_404(db, provider_id)
+    return QuoteScope.model_construct(open_for=provider_scope.stored_table(provider.quote_scope))
+
+
+@router.put("/providers/{provider_id}/quote-scope", response_model=QuoteScope)
+async def set_quote_scope(provider_id: str, payload: QuoteScope, db: AsyncSession = Depends(get_db)):
+    """Sets when this insurer opens, e.g. only for PSV and Third Party requests. Send `open_for: null` to remove the
+    restriction. Applies from the next quote request; quotes already given and applications already started are
+    untouched. An insurer that is closed for a request simply isn't asked, so customers are not shown an 'unavailable' note."""
+    provider = await _get_provider_or_404(db, provider_id)
+    provider.quote_scope = {"open_for": payload.open_for} if payload.open_for else None
+    await db.commit()
+    return payload
+
+
 # --- Starter catalog (for onboarding a new broker) ----------------------
 
 
@@ -428,7 +450,7 @@ async def preview_quote(provider_id: str, payload: RateCardQuotePreviewRequest, 
     """Runs the same pricing logic a real customer quote would, so an
     admin can sanity-check a tier/extension edit immediately instead of
     running a full quote request end to end."""
-    await _get_provider_or_404(db, provider_id)
+    provider = await _get_provider_or_404(db, provider_id)
     try:
         breakdown = await compute_motor_premium(db, provider_id, payload.answers)
     except RateCardIneligible as exc:
@@ -450,6 +472,9 @@ async def preview_quote(provider_id: str, payload: RateCardQuotePreviewRequest, 
         "payment_plans": breakdown.payment_plans,
         "data_confidence": breakdown.data_confidence,
         "assumptions": breakdown.assumptions,
+        # The price above is what this insurer WOULD charge; whether customers get to see it depends on its setting.
+        "shown_to_customers": provider_scope.provider_opens_for(provider.quote_scope, "motor", payload.answers),
+        "closed_reason": provider_scope.closed_reason(provider.quote_scope, "motor", payload.answers),
     }
 
 # --- Vehicle groups (make/model groups an insurer rates differently) ------------------------------

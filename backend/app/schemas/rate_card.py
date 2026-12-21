@@ -1,7 +1,8 @@
 import uuid
 from decimal import Decimal
+from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 
 class RateCardProviderCreate(BaseModel):
@@ -187,6 +188,30 @@ class PaymentPlanIn(BaseModel):
 
 class PaymentPlansUpdate(BaseModel):
     plans: list[PaymentPlanIn]
+
+
+class QuoteScope(BaseModel):
+    """When an insurer opens for a motor quote request: which cover types, for each kind of vehicle.
+
+    `open_for` null = open for everything (no restriction). Otherwise the insurer is asked for a price only when the
+    request's vehicle group maps to a list containing the request's cover type. See app/services/provider_scope.py.
+    """
+
+    open_for: dict[Literal["private", "commercial", "psv", "specialised"], list[Literal["comprehensive", "tpo"]]] | None = None
+
+    @field_validator("open_for")
+    @classmethod
+    def _tidy(cls, table):
+        if table is None:
+            return None
+        tidy = {group: [c for c in ("comprehensive", "tpo") if c in covers] for group, covers in table.items()}
+        tidy = {group: covers for group, covers in tidy.items() if covers}
+        if not tidy:
+            raise ValueError(
+                "Choose at least one case for this insurer to open for. To stop showing an insurer altogether, "
+                "set it inactive instead."
+            )
+        return tidy
 
 
 class ExcessIn(BaseModel):

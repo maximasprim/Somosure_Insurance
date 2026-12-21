@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { InsurerOpensFor } from "@/components/admin/InsurerOpensFor";
 import { api } from "@/lib/api";
 
 interface VehicleClass {
@@ -449,12 +450,18 @@ export default function RateCardProviderDetailPage({ params }: { params: { provi
           <strong className="text-ink">3. Payment plans</strong> - how a customer is allowed to pay once they&apos;ve
           chosen a quote.
         </li>
+        <li>
+          <strong className="text-ink">4. When this insurer opens</strong> - which requests it is asked to quote, e.g.
+          only PSV and third party.
+        </li>
       </ol>
       <p className="mt-2 text-sm text-ink-soft">
         Every field below is optional - leave anything blank to keep this broker priced exactly as it already is.
       </p>
 
       {error && <div className="mt-4 rounded-control bg-status-error/10 px-4 py-3 text-sm text-status-error">{error}</div>}
+
+      <InsurerOpensFor providerId={providerId} />
 
       <Card className="mt-6">
         <h2 className="font-semibold">Test your changes</h2>

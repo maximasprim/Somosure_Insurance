@@ -17,6 +17,7 @@ from app.models.quote import Quote, QuoteRequest
 from app.providers.registry import get_adapter
 from app.core.config import get_settings
 from app.services.rate_card_engine import RateCardIneligible, RateCardNotConfigured
+from app.services.provider_scope import provider_opens_for
 
 logger = logging.getLogger("somosure.quote_service")
 
@@ -139,6 +140,12 @@ async def request_quotes(
 
         # 1. Demo/mock insurers never contribute unless demo mode is on.
         if adapter.is_mock and not get_settings().allow_demo_quote_categories:
+            return []
+
+        # 1b. An insurer can be set to open only for certain cases (for example PSV or Third Party only). Closed for
+        #     this request means it sits out: a decision, not a failure, so no "temporarily unavailable" note.
+        if not provider_opens_for(provider.quote_scope, category, answers):
+            logger.info("Provider %s is not set to open for this request", provider.name)
             return []
 
         # 2. Skip providers that don't offer this category (for example a

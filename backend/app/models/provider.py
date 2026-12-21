@@ -49,6 +49,11 @@ class InsuranceProvider(Base):
     # (the default) means "pay in full only" - unchanged behaviour for
     # every provider that hasn't configured plans.
 
+    quote_scope: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # When this insurer should open for a motor quote request, as a table of cover types per vehicle group:
+    # {"open_for": {"psv": ["comprehensive", "tpo"], "private": ["tpo"], ...}}. NULL (the default) = open for
+    # everything, as before. Shape, rules and defaults live in app/services/provider_scope.py.
+
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
